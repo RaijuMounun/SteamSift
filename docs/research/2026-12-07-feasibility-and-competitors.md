@@ -28,6 +28,7 @@ The earlier attempt (`RaijuMounun/SteamCollectionHelper`, Tauri) wrote to LevelD
 
 | Tool | Approach | Last activity | Notes |
 |---|---|---|---|
+| [Repressurizer](https://github.com/Crimsab/Repressurizer) | JSON edit, Steam must be closed; Tauri 2 (Rust + React), GPLv3 | 2026-12-04, versioned releases, 31 stars | **Closest competitor, found on 2026-12-07 by the write-path spike.** Its feature list: AutoCat rules (genres, tags, publishers, playtime…), cached reviews, achievements, HLTB, **Steam Family entries**, preview before writes, backups and restore, "Library Changes Inbox", "Collection Time Machine". It also skips `.modified.json`. Whether it has a per-game approve/reject queue whose decisions persist is not checked yet. |
 | [Steam Library Manager](https://github.com/Switch-Bros/SteamLibraryManager) | JSON edit | 2026-06 (v1.5.1) | 17 auto-categorize rules, AND/OR/NOT smart collections, HLTB, ProtonDB, achievements. Issue #14 (2026-10): genre auto-categorize does nothing on a 796-game library. No review flow. Read its source for the write path. |
 | [Depressurizer 9.x fork](https://github.com/julianxhokaxhiu/Depressurizer) | JSON, optional LevelDB | 2026-06, archived | No cloud upload (#72); categories not fetched (#67). |
 | [Depressurizer (original)](https://github.com/Depressurizer/Depressurizer) | `sharedconfig.vdf` | Archived | 1.5k stars. Not shown to work with the current format. |

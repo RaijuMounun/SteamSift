@@ -6,7 +6,9 @@ Project decisions, newest first. Read this first in every new conversation and a
 
 - **Phase:** pre-production. `docs/vision.md` v0.3 approved, no open vision questions. ADR 0001 (Tauri 2) accepted.
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
-- **Next:** two spikes: (1) reading the family library, (2) the collection write path, with SLM's source read first. A third, small one: the layout of Steam's local image cache.
+- **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
+- **Found:** Repressurizer, a closely matching competitor (see the research file). The user decides whether to try it before building.
+- **Next:** that decision. If building: the real-file write test (backup first, the user's go-ahead), which settles `.modified.json` and `version`.
 
 ## 2026-12-07: New collection rules; stack is Tauri 2
 Decided by the user:
