@@ -1,6 +1,6 @@
 # ADR 0001: App stack
 
-- Status: **accepted** (2026-12-07, by the user)
+- Status: **accepted** (2026-12-07, by the user). Revised the same day: the frontend is Svelte 5, not React (see "Revision").
 - Context: `docs/vision.md`, "Speed and UX"
 
 ## Context
@@ -14,7 +14,7 @@ Perceived speed depends mostly on the **data path**, not the UI framework. Every
 
 ## Options
 
-| | Tauri 2 (Rust + React/TypeScript) | Flutter desktop (Dart) | Local web UI + Python |
+| | Tauri 2 (Rust + Svelte 5/TypeScript) | Flutter desktop (Dart) | Local web UI + Python |
 |---|---|---|---|
 | Speed | Native Rust backend; the WebView2 UI is fast with virtualized lists | Very fast rendering (own engine) | Python backend is fine, but packaging and startup are slower |
 | UI/UX polish | Largest component and design ecosystem; the design tools Claude offers produce web UI | Good, but desktop widgets look less native; fewer ready components | Same web ecosystem, but it runs in a browser tab, not an app |
@@ -23,7 +23,7 @@ Perceived speed depends mostly on the **data path**, not the UI framework. Every
 
 ## Proposal
 
-**Tauri 2 with a Rust backend and a React + TypeScript frontend.**
+**Tauri 2 with a Rust backend and a Svelte 5 + TypeScript frontend (SvelteKit with the static adapter).**
 
 - **Rust** owns everything risky or heavy: the Steam file reader and writer, backups, the local cache (SQLite), and API calls.
 - **The frontend** only renders. It gets data from Rust and loads images from local files through Tauri's asset protocol.
@@ -38,3 +38,15 @@ Flutter desktop is a solid second choice, if the user would rather build on what
 
 - The specific libraries (UI kit, virtualization, state management, SQLite crate) are decided in the first feature spec, not here.
 - WinRice's ADRs on code structure and testing can be reused as a starting point after review, not copied blindly.
+
+## Revision (2026-12-07)
+
+The first version proposed React and gave "same stack as WinRice" as the main reason. That was wrong: WinRice uses Svelte 5 (WinRice ADR 0002). The user chose **Svelte 5**, so the main reason holds again.
+
+Svelte compiles to small output, which suits the speed requirement. Virtualized lists are available for it.
+
+The controls from WinRice ADR 0002 apply here too:
+- runes only, with no Svelte 4 syntax;
+- `svelte-check --fail-on-warnings` and `eslint-plugin-svelte` run in CI;
+- the official Svelte docs are given to the coding agent when frontend work starts;
+- locale-aware case handling and sorting for Turkish.
