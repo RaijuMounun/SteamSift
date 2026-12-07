@@ -1,6 +1,6 @@
 # Spec 001: M0 skeleton
 
-- Status: **draft** (2026-12-07), waiting for the user's approval
+- Status: **approved** (2026-12-07, by the user)
 - Milestone: M0 (`docs/milestones.md`)
 - Based on: ADR 0001 (Tauri 2, Rust, Svelte 5). WinRice's layout and CI are the model; they are adapted to this project, not copied blindly.
 
@@ -36,7 +36,7 @@ tools/                      developer scripts (the fixture maker)
 | Frontend | npm; SvelteKit with `adapter-static`; TypeScript strict; Svelte 5 runes only |
 | Checks | `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --locked`, `svelte-check --fail-on-warnings`, ESLint with `eslint-plugin-svelte`, Vitest |
 | Release profile | the same as WinRice: LTO, `panic = "abort"`, strip |
-| Licence | **open question** (section 6) |
+| Licence | MIT OR Apache-2.0, like WinRice and most Rust projects (section 6) |
 
 The project `CLAUDE.md` gets the Svelte rule: runes only, so no `export let`, `$:`, `on:event`, stores for component state, or `createEventDispatcher`.
 
@@ -56,7 +56,7 @@ The project `CLAUDE.md` gets the Svelte rule: runes only, so no `export let`, `$
 
 ## 4. Continuous integration
 
-- **Requires a GitHub repository** (private). Creating it is an outward-facing step, so it waits for the user's go-ahead.
+- Runs on the public GitHub repository `RaijuMounun/SteamSift` (section 6).
 - GitHub Actions on `windows-latest`, on every push and pull request. It runs every check in section 2 and a `tauri build` (no installer upload).
 - A red build blocks merging.
 
@@ -67,10 +67,7 @@ The project `CLAUDE.md` gets the Svelte rule: runes only, so no `export let`, `$
 3. Every check in section 2 passes locally and in CI.
 4. The fixture maker has run once and its output is committed. The output contains no real account ID.
 
-## 6. Open questions for the user
+## 6. Decided (user, 2026-12-07)
 
-1. **Licence.** The repo is private and nothing is distributed, so a licence isn't needed yet. Options:
-   - no licence for now, decided before any publishing;
-   - GPLv3 now, which keeps the option of copying Repressurizer code open;
-   - MIT OR Apache-2.0, like WinRice, which rules out copying GPL code.
-2. **GitHub repository:** create `RaijuMounun/SteamSift` as private and push. Yes or no?
+1. **The repository is public:** `RaijuMounun/SteamSift`.
+2. **Licence: MIT OR Apache-2.0.** No code is copied from Repressurizer (GPLv3). Its code is read to learn how it solves a problem, and SteamSift's code is written fresh from our own specs. Facts such as file formats and API endpoints can be used freely. Line-by-line translation of its code is not allowed.

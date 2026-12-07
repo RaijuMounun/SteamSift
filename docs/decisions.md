@@ -9,7 +9,14 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
 - **Found:** Repressurizer, a closely matching competitor. Assessed for forking: `docs/assessment/2026-12-07-repressurizer-fork.md`. Recommendation: build fresh and borrow or study its collection writer, family API and local-library modules (about 3-4k of 104k lines). Its load path awaits the whole library (`App.tsx:711-718`, checked by hand), which is the opposite of our progressive loading.
 - **Milestones:** `docs/milestones.md` approved 2026-12-07 (M0 skeleton … M5 New; MVP = M4 + M5).
-- **Next:** spec 001 (M0 skeleton), draft waiting for the user.
+- **Next:** M0 implementation, following spec 001 (approved).
+## 2026-12-07: Spec 001 approved; public repo; MIT OR Apache-2.0; no copied code
+Decided by the user:
+- **Spec 001 (M0 skeleton) approved.**
+- **The repo is public** on GitHub, `RaijuMounun/SteamSift`. Steam data in the repo stays sanitized: no account ID, fixtures trimmed. The Valve name guideline is accepted as a low risk (entry "Project start").
+- **No code is copied from Repressurizer.** Claude reads its code to learn the approach, then writes SteamSift's own code from our specs; no line-by-line translation. This supersedes the "decided per module" part of "Build fresh, not a fork".
+- **Licence: MIT OR Apache-2.0** (Claude's recommendation, accepted; the user has no plans to earn from it). Same as WinRice and the Rust ecosystem convention; it is possible because no GPL code is copied.
+
 ## 2026-12-07: Frontend is Svelte 5; milestones approved
 - **Milestone plan approved** (user).
 - **Svelte 5, not React** (user). ADR 0001 had said React matches WinRice; WinRice actually uses Svelte 5. ADR 0001 is revised, and WinRice ADR 0002's controls apply.
