@@ -7,8 +7,13 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Phase:** pre-production. `docs/vision.md` v0.3 approved, no open vision questions. ADR 0001 (Tauri 2) accepted.
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
 - **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
-- **Found:** Repressurizer, a closely matching competitor (see the research file). The user decides whether to try it before building.
-- **Next:** that decision. If building: the real-file write test (backup first, the user's go-ahead), which settles `.modified.json` and `version`.
+- **Found:** Repressurizer, a closely matching competitor. Assessed for forking: `docs/assessment/2026-12-07-repressurizer-fork.md`. Recommendation: build fresh and borrow or study its collection writer, family API and local-library modules (about 3-4k of 104k lines). Its load path awaits the whole library (`App.tsx:711-718`, checked by hand), which is the opposite of our progressive loading.
+- **Next:** the user decides fork or fresh. Then the first feature spec.
+## 2026-12-07: Progressive loading; write test approved; fork question
+Decided by the user:
+- **Progressive, per-field loading** is a hard requirement (vision, "Speed and UX"). Every field appears as soon as it arrives. Nothing waits for images, and there is no full-page loading screen.
+- **The real-file write test is approved in advance.** Run it when the write path is being built, with a backup first.
+- **The user asks whether to fork Repressurizer** (GPLv3) instead of starting fresh: drop unneeded features and add our own. A code-quality and architecture assessment comes first.
 
 ## 2026-12-07: New collection rules; stack is Tauri 2
 Decided by the user:

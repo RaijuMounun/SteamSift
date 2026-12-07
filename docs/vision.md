@@ -91,6 +91,7 @@ Speed is the top expectation, and a polished UI/UX is the second. The UI must ne
 - Game data is cached locally and refreshed in the background.
 - Cover images come from Steam's local library cache (`appcache/librarycache`) when they exist; the CDN is only a fallback. Verify the cache layout in a spike.
 - Lists of ~1000 games are virtualized.
+- **Progressive loading, per field (user, 2026-12-07).** No full-page loading screen, ever. Each piece of data (name, review count and summary, publisher, achievements, image) loads on its own and appears the moment it arrives, without waiting for the others. The name shows first, from local data. A missing piece shows a small placeholder in its own spot only. Reason: the user decides most games from the name alone ("GTA V" goes to AAA at a glance) or from the name plus the review count and summary ("Mixed", 40 reviews goes to Junk). Images are the least important field.
 - The stack is chosen in ADR 0001.
 
 ## Open questions
