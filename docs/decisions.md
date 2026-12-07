@@ -8,7 +8,12 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
 - **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
 - **Found:** Repressurizer, a closely matching competitor. Assessed for forking: `docs/assessment/2026-12-07-repressurizer-fork.md`. Recommendation: build fresh and borrow or study its collection writer, family API and local-library modules (about 3-4k of 104k lines). Its load path awaits the whole library (`App.tsx:711-718`, checked by hand), which is the opposite of our progressive loading.
-- **Next:** the user decides fork or fresh. Then the first feature spec.
+- **Next:** the user reviews the milestone plan (`docs/milestones.md`, draft); then spec 001.
+## 2026-12-07: Build fresh, not a fork
+Decided by the user, following the assessment (`docs/assessment/2026-12-07-repressurizer-fork.md`):
+- **SteamSift is built fresh.** Repressurizer's collection writer, family API client and local-library reader are references.
+- **Copying versus rewriting** its GPLv3 code is decided per module, in the spec that needs it. Copied code makes SteamSift GPLv3 if it is ever distributed.
+
 ## 2026-12-07: Progressive loading; write test approved; fork question
 Decided by the user:
 - **Progressive, per-field loading** is a hard requirement (vision, "Speed and UX"). Every field appears as soon as it arrives. Nothing waits for images, and there is no full-page loading screen.
