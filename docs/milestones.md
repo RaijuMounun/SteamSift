@@ -1,6 +1,6 @@
-# SteamSift milestones (draft, 2026-12-07)
+# SteamSift milestones (approved 2026-12-07)
 
-Status: draft for the user's review.
+Status: approved by the user, 2026-12-07.
 
 Each milestone ends in something the user can see or use. Each feature inside a milestone gets an approved spec in `docs/specs/` before code. Milestones are ordered by risk: the riskiest unknowns are settled first.
 

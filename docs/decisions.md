@@ -8,7 +8,8 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
 - **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
 - **Found:** Repressurizer, a closely matching competitor. Assessed for forking: `docs/assessment/2026-12-07-repressurizer-fork.md`. Recommendation: build fresh and borrow or study its collection writer, family API and local-library modules (about 3-4k of 104k lines). Its load path awaits the whole library (`App.tsx:711-718`, checked by hand), which is the opposite of our progressive loading.
-- **Next:** the user reviews the milestone plan (`docs/milestones.md`, draft); then spec 001.
+- **Milestones:** `docs/milestones.md` approved 2026-12-07 (M0 skeleton … M5 New; MVP = M4 + M5).
+- **Next:** settle the frontend framework (ADR 0001 wrongly said React matches WinRice; WinRice uses Svelte 5), then spec 001 for M0.
 ## 2026-12-07: Build fresh, not a fork
 Decided by the user, following the assessment (`docs/assessment/2026-12-07-repressurizer-fork.md`):
 - **SteamSift is built fresh.** Repressurizer's collection writer, family API client and local-library reader are references.
