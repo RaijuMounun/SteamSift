@@ -1,0 +1,63 @@
+//! Parses the sanitized copy of a real account's collection file (spec 001, done condition 2).
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use steamsift_core::steam::cloud_storage::{collections, read_namespace};
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/steam")
+        .join(name)
+}
+
+#[test]
+fn reads_the_real_collection_file() {
+    let entries = read_namespace(&fixture("cloud-storage-namespace-1.json")).unwrap();
+    let cols = collections(&entries).unwrap();
+
+    let named = |name: &str| {
+        cols.iter()
+            .find(|c| c.name.as_deref() == Some(name))
+            .unwrap()
+    };
+
+    assert_eq!(cols.len(), 11);
+    assert_eq!(cols.iter().filter(|c| c.is_deleted).count(), 5);
+    assert!(
+        cols.iter()
+            .filter(|c| c.is_deleted)
+            .all(|c| c.name.is_none())
+    );
+
+    // Built-in collections.
+    assert!(cols.iter().any(|c| c.id == "favorite"));
+    assert!(cols.iter().any(|c| c.id == "hidden"));
+
+    // The user's own collections, with Turkish characters intact.
+    assert!(!named("%100'ledim").added.is_empty());
+    assert!(!named("%100lenecek").added.is_empty());
+    assert!(!named("skimde değil").is_dynamic);
+
+    // One dynamic collection.
+    assert_eq!(cols.iter().filter(|c| c.is_dynamic).count(), 1);
+}
+
+#[test]
+fn keeps_entries_with_and_without_a_conflict_method() {
+    let entries = read_namespace(&fixture("cloud-storage-namespace-1.json")).unwrap();
+    let collection_entries: Vec<_> = entries
+        .iter()
+        .filter(|e| e.key.starts_with("user-collections.") && !e.is_deleted)
+        .collect();
+    assert!(
+        collection_entries
+            .iter()
+            .any(|e| e.conflict_resolution_method.is_some())
+    );
+    assert!(
+        collection_entries
+            .iter()
+            .any(|e| e.conflict_resolution_method.is_none())
+    );
+}

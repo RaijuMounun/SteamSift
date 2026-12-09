@@ -9,7 +9,13 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Spikes:** local Steam data done (`docs/spikes/2026-12-07-local-steam-data.md`). Write path and family library researched (`docs/research/2026-12-07-spike-write-path-and-family.md`).
 - **Found:** Repressurizer, a closely matching competitor. Assessed for forking: `docs/assessment/2026-12-07-repressurizer-fork.md`. Recommendation: build fresh and borrow or study its collection writer, family API and local-library modules (about 3-4k of 104k lines). Its load path awaits the whole library (`App.tsx:711-718`, checked by hand), which is the opposite of our progressive loading.
 - **Milestones:** `docs/milestones.md` approved 2026-12-07 (M0 skeleton … M5 New; MVP = M4 + M5).
-- **Next:** M0 implementation, following spec 001 (approved).
+- **M0:** implemented 2026-12-09 (skeleton, fixtures, cloud-storage parser, CI). Done when CI is green on GitHub.
+- **Next:** spec 002 for M1 (read everything).
+## 2026-12-09: M0 implementation choices (Claude, within spec 001)
+- **SvelteKit 3, not 2.** Every SvelteKit 2 release is flagged by `npm audit` (one high advisory, about server features a static Tauri app doesn't use). Kit 3 is clean. Its changes, applied: the config lives in `vite.config.js` (no `svelte.config.js`), `tsconfig.json` extends `$app/tsconfig`, and the `$lib` alias is kept with `alias: { $lib: "src/lib" }`, because Kit 3's default `#lib` subpath import did not type-check without file extensions. WinRice is still on Kit 2; the same migration will apply there.
+- **The fixture maker is a small Rust crate** (`tools/make-fixtures`) instead of a script, so it needs no Python. It refuses to write output that still contains the account ID.
+- **Placeholder icon:** a drawn sieve; the real icon comes with UI design work.
+
 ## 2026-12-07: Spec 001 approved; public repo; MIT OR Apache-2.0; no copied code
 Decided by the user:
 - **Spec 001 (M0 skeleton) approved.**

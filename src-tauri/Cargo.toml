@@ -1,0 +1,28 @@
+[package]
+name = "steamsift"
+description = "SteamSift desktop app (thin Tauri shell over steamsift-core)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+# The `_lib` suffix avoids a name clash between the lib and the bin on Windows
+# (https://github.com/rust-lang/cargo/issues/8519).
+name = "steamsift_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+steamsift-core = { path = "../crates/steamsift-core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

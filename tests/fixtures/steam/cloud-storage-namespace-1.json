@@ -1,0 +1,168 @@
+[
+  [
+    "showcases-version",
+    {
+      "is_deleted": true,
+      "key": "showcases-version",
+      "timestamp": 1583191172,
+      "version": "22"
+    }
+  ],
+  [
+    "showcases.2",
+    {
+      "is_deleted": true,
+      "key": "showcases.2",
+      "timestamp": 1783828953,
+      "version": "1044"
+    }
+  ],
+  [
+    "user-collections.favorite",
+    {
+      "key": "user-collections.favorite",
+      "timestamp": 1796556314,
+      "value": "{\"added\":[413150,262060,359550],\"id\":\"favorite\",\"name\":\"Favorites\",\"removed\":[]}",
+      "version": "1197"
+    }
+  ],
+  [
+    "user-collections.hidden",
+    {
+      "key": "user-collections.hidden",
+      "timestamp": 1572532554,
+      "value": "{\"added\":[],\"id\":\"hidden\",\"name\":\"Gizlenmiş\",\"removed\":[]}",
+      "version": "1"
+    }
+  ],
+  [
+    "collection-bootstrap-complete",
+    {
+      "key": "collection-bootstrap-complete",
+      "timestamp": 1572532554,
+      "value": "true",
+      "version": "1"
+    }
+  ],
+  [
+    "sc-version",
+    {
+      "key": "sc-version",
+      "timestamp": 1632138756,
+      "value": "6",
+      "version": "43"
+    }
+  ],
+  [
+    "whatsnew_lastseen",
+    {
+      "key": "whatsnew_lastseen",
+      "timestamp": 1603578023,
+      "value": "3",
+      "version": "23"
+    }
+  ],
+  [
+    "user-collections.uc-lOM4wWFcx66R",
+    {
+      "is_deleted": true,
+      "key": "user-collections.uc-lOM4wWFcx66R",
+      "timestamp": 1605641230,
+      "version": "25"
+    }
+  ],
+  [
+    "NewContentRollup_284390",
+    {
+      "key": "NewContentRollup_284390",
+      "timestamp": 1667306330,
+      "value": "{\"rtOld\":0,\"rtNew\":0,\"rtStart\":0}",
+      "version": "77"
+    }
+  ],
+  [
+    "GameReleased",
+    {
+      "key": "GameReleased",
+      "timestamp": 1774789156,
+      "value": "{\"apps\":[],\"lastChangeNumber\":34724992}",
+      "version": "829"
+    }
+  ],
+  [
+    "user-collections.uc-UBdAFOPUGmch",
+    {
+      "is_deleted": true,
+      "key": "user-collections.uc-UBdAFOPUGmch",
+      "timestamp": 1783732764,
+      "version": "1032"
+    }
+  ],
+  [
+    "user-collections.uc-rasBJnq18Q0z",
+    {
+      "key": "user-collections.uc-rasBJnq18Q0z",
+      "timestamp": 1775831931,
+      "value": "{\"added\":[282800,335190,2630810],\"id\":\"uc-rasBJnq18Q0z\",\"name\":\"skimde değil\",\"removed\":[]}",
+      "version": "855"
+    }
+  ],
+  [
+    "user-collections.uc-TDeFdNLI8bAQ",
+    {
+      "conflictResolutionMethod": "custom",
+      "key": "user-collections.uc-TDeFdNLI8bAQ",
+      "strMethodId": "union-collections",
+      "timestamp": 1789662124,
+      "value": "{\"added\":[346900,946050,683320],\"id\":\"uc-TDeFdNLI8bAQ\",\"name\":\"%100'ledim\",\"removed\":[]}",
+      "version": "1102"
+    }
+  ],
+  [
+    "user-collections.uc-l+2b4aedOj+R",
+    {
+      "conflictResolutionMethod": "custom",
+      "key": "user-collections.uc-l+2b4aedOj+R",
+      "strMethodId": "union-collections",
+      "timestamp": 1793909966,
+      "value": "{\"added\":[346010,113200,1942280],\"id\":\"uc-l+2b4aedOj+R\",\"name\":\"%100lenecek\",\"removed\":[]}",
+      "version": "1127"
+    }
+  ],
+  [
+    "user-collections.uc-SPZQ8zw8u+or",
+    {
+      "is_deleted": true,
+      "key": "user-collections.uc-SPZQ8zw8u+or",
+      "timestamp": 1776639338,
+      "version": "893"
+    }
+  ],
+  [
+    "user-collections.uc-BAgO4L4gdv0G",
+    {
+      "is_deleted": true,
+      "key": "user-collections.uc-BAgO4L4gdv0G",
+      "timestamp": 1783732758,
+      "version": "1031"
+    }
+  ],
+  [
+    "user-collections.uc-ov1gsHi8Hv70",
+    {
+      "is_deleted": true,
+      "key": "user-collections.uc-ov1gsHi8Hv70",
+      "timestamp": 1776871703,
+      "version": "943"
+    }
+  ],
+  [
+    "user-collections.uc-YethSImDu1JO",
+    {
+      "key": "user-collections.uc-YethSImDu1JO",
+      "timestamp": 1782746797,
+      "value": "{\"added\":[],\"filterSpec\":{\"filterGroups\":[{\"bAcceptUnion\":true,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[]},{\"bAcceptUnion\":false,\"rgOptions\":[0]},{\"bAcceptUnion\":false,\"rgOptions\":[]}],\"nFormatVersion\":2,\"setSuggestions\":{},\"strSearchText\":\"\"},\"id\":\"uc-YethSImDu1JO\",\"name\":\"TÜMÜ\",\"removed\":[]}",
+      "version": "1013"
+    }
+  ]
+]
