@@ -4,6 +4,7 @@
 //! fixtures and never on the user's real Steam folder.
 
 pub mod cache;
+pub mod loader;
 pub mod sources;
 pub mod steam;
 

@@ -187,6 +187,11 @@ impl Cache {
                      fetched_at INTEGER NOT NULL,
                      PRIMARY KEY (appid, field)
                  ) WITHOUT ROWID;
+                 CREATE TABLE meta (
+                     key        TEXT PRIMARY KEY,
+                     value_json TEXT    NOT NULL,
+                     fetched_at INTEGER NOT NULL
+                 );
                  PRAGMA user_version = 1;",
             )?;
         }
@@ -311,6 +316,31 @@ impl Cache {
         }
         tx.commit()?;
         Ok(new)
+    }
+
+    /// Stores a value that belongs to no game, such as the tag name list.
+    pub fn put_meta(&self, key: &str, value: &Value, now: i64) -> Result<(), CacheError> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value_json, fetched_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json,
+                                             fetched_at = excluded.fetched_at",
+            params![key, serde_json::to_string(value)?, now],
+        )?;
+        Ok(())
+    }
+
+    /// A stored non-game value and when it was fetched.
+    pub fn meta(&self, key: &str) -> Result<Option<(Value, i64)>, CacheError> {
+        let row: Option<(String, i64)> = self
+            .conn
+            .query_row(
+                "SELECT value_json, fetched_at FROM meta WHERE key = ?1",
+                params![key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(json, at)| Ok((serde_json::from_str(&json)?, at)))
+            .transpose()
     }
 
     /// Every game seen so far.

@@ -109,18 +109,30 @@ pub(crate) mod fake {
     /// Serves canned responses by URL substring and records the URLs asked for.
     #[derive(Debug, Default)]
     pub struct FakeHttp {
-        routes: Vec<(String, HttpResponse)>,
+        routes: Vec<(String, HttpResponse, std::time::Duration)>,
         pub calls: Mutex<Vec<String>>,
     }
 
     impl FakeHttp {
-        pub fn route(mut self, contains: &str, status: u16, body: &str) -> Self {
+        pub fn route(self, contains: &str, status: u16, body: &str) -> Self {
+            self.slow_route(contains, status, body, std::time::Duration::ZERO)
+        }
+
+        /// A route that answers after `delay` (use with paused tokio time).
+        pub fn slow_route(
+            mut self,
+            contains: &str,
+            status: u16,
+            body: &str,
+            delay: std::time::Duration,
+        ) -> Self {
             self.routes.push((
                 contains.to_owned(),
                 HttpResponse {
                     status,
                     body: body.to_owned(),
                 },
+                delay,
             ));
             self
         }
@@ -138,11 +150,17 @@ pub(crate) mod fake {
             if let Ok(mut calls) = self.calls.lock() {
                 calls.push(url.to_owned());
             }
-            self.routes
+            let Some((_, response, delay)) = self
+                .routes
                 .iter()
-                .find(|(contains, _)| url.contains(contains.as_str()))
-                .map(|(_, r)| r.clone())
-                .ok_or_else(|| SourceError::Network(format!("no fake route for {url}")))
+                .find(|(contains, _, _)| url.contains(contains.as_str()))
+            else {
+                return Err(SourceError::Network(format!("no fake route for {url}")));
+            };
+            if !delay.is_zero() {
+                tokio::time::sleep(*delay).await;
+            }
+            Ok(response.clone())
         }
     }
 }

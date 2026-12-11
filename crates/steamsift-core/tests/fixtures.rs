@@ -65,7 +65,7 @@ fn keeps_entries_with_and_without_a_conflict_method() {
 #[test]
 fn reads_the_real_appinfo_format() {
     use steamsift_core::steam::appinfo::{app_meta, read_appinfo};
-    let records = read_appinfo(&fixture("appinfo.vdf")).unwrap();
+    let records = read_appinfo(&fixture("appcache/appinfo.vdf")).unwrap();
     assert!(records.len() >= 4);
     let portal2 = records
         .iter()

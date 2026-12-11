@@ -192,6 +192,8 @@ fn appinfo_fixture(source: &Path) -> Result<(), String> {
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/steam");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = dir.join("appcache");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::write(dir.join("appinfo.vdf"), out).map_err(|e| e.to_string())?;
     println!("wrote appinfo.vdf");
     Ok(())
