@@ -39,6 +39,19 @@ impl Kv {
         }
     }
 
+    /// The child with this key, ignoring ASCII case (text VDF files mix `Playtime` and `playTime`).
+    pub fn get_ci(&self, key: &str) -> Option<&Kv> {
+        self.children()
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v)
+    }
+
+    /// Follows a path of keys, ignoring ASCII case.
+    pub fn path_ci(&self, keys: &[&str]) -> Option<&Kv> {
+        keys.iter().try_fold(self, |node, key| node.get_ci(key))
+    }
+
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Kv::Str(s) => Some(s),

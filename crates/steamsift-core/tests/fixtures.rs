@@ -78,3 +78,25 @@ fn reads_the_real_appinfo_format() {
     assert!(portal2.publishers.iter().any(|p| p == "Valve"));
     assert!(!portal2.tag_ids.is_empty());
 }
+
+#[test]
+fn reads_accounts_playtime_and_cached_achievements() {
+    use steamsift_core::steam::local::{
+        read_accounts, read_all_cached_achievements, read_local_playtime,
+    };
+    let accounts = read_accounts(&fixture("config/loginusers.vdf")).unwrap();
+    assert_eq!(accounts.len(), 2);
+    assert_eq!(accounts[0].persona_name, "Fixture Kullanıcı");
+    assert_eq!(accounts[0].account_id(), 12_345_679);
+
+    let userdata = fixture("userdata/12345678/config");
+    let playtime = read_local_playtime(&userdata.join("localconfig.vdf")).unwrap();
+    assert_eq!(playtime[&620].minutes, Some(754));
+    assert_eq!(playtime[&620].last_played, Some(1_780_000_000));
+    assert_eq!(playtime[&220].minutes, Some(12));
+
+    let achievements = read_all_cached_achievements(&userdata.join("librarycache"));
+    assert_eq!(achievements.len(), 2);
+    assert!(achievements[&620].is_complete());
+    assert!(!achievements[&220].is_complete());
+}
