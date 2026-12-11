@@ -1,32 +1,213 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import { formatVersion } from "$lib/version";
+  // M1 debug view (spec 002): proves that every field arrives on its own. Not the real UI (M2).
+  import { Channel, invoke } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
+  import * as fmt from "$lib/format";
+  import { Library } from "$lib/library.svelte";
+  import type { LoadEvent, SetupStatus } from "$lib/types";
 
-  let version = $state<string | null>(null);
+  const library = new Library();
+  let setup = $state<SetupStatus | null>(null);
+  let apiKey = $state("");
+  let tokenPaste = $state("");
+  let message = $state("");
+  let loading = $state(false);
 
-  $effect(() => {
-    invoke<string>("app_version")
-      .then((v) => (version = formatVersion(v)))
-      .catch(() => (version = null));
+  async function refreshSetup() {
+    setup = await invoke<SetupStatus>("setup_status");
+  }
+
+  async function load() {
+    if (loading) return;
+    loading = true;
+    library.finished = false;
+    const channel = new Channel<LoadEvent>();
+    channel.onmessage = (event) => library.apply(event);
+    try {
+      await invoke("start_load", { onEvent: channel });
+    } catch (e) {
+      message = String(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function saveKey() {
+    try {
+      await invoke("save_api_key", { key: apiKey });
+      apiKey = "";
+      message = "API anahtarı kaydedildi.";
+      await refreshSetup();
+      void load();
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  async function saveToken() {
+    try {
+      await invoke("save_family_token", { paste: tokenPaste });
+      tokenPaste = "";
+      message = "Aile token'ı kaydedildi.";
+      await refreshSetup();
+      void load();
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  onMount(() => {
+    void refreshSetup().then(load);
   });
+
+  const tokenExpired = $derived(
+    setup?.family_token_expires_at != null && setup.family_token_expires_at * 1000 < Date.now(),
+  );
 </script>
 
 <main>
-  <h1>SteamSift</h1>
-  <p class="version">{version ?? ""}</p>
+  <header>
+    <h1>SteamSift <small>M1 debug</small></h1>
+    <span class="count">{library.rows.length} oyun</span>
+    <button onclick={load} disabled={loading}>{loading ? "Yükleniyor…" : "Yenile"}</button>
+  </header>
+
+  {#if setup}
+    {#each setup.problems as problem (problem)}
+      <p class="problem">{problem}</p>
+    {/each}
+    <section class="setup">
+      <p>
+        Hesap: <strong>{setup.account?.persona_name ?? "—"}</strong>
+        · API anahtarı: {setup.has_api_key ? "var" : "yok"}
+        · Aile token'ı:
+        {#if !setup.has_family_token}yok{:else if tokenExpired}<span class="warn">süresi doldu, yenile</span>{:else}var
+          ({fmt.date(setup.family_token_expires_at)} tarihine kadar){/if}
+      </p>
+      {#if !setup.has_api_key}
+        <label>
+          Web API anahtarı (<code>{setup.api_key_page}</code>)
+          <input bind:value={apiKey} placeholder="32 karakter" />
+          <button onclick={saveKey}>Kaydet</button>
+        </label>
+      {/if}
+      {#if !setup.has_family_token || tokenExpired}
+        <label>
+          Aile token'ı: Steam'e giriş yapmışken <code>{setup.token_page}</code> sayfasını aç, tüm metni kopyala, buraya
+          yapıştır
+          <textarea bind:value={tokenPaste} rows="2"></textarea>
+          <button onclick={saveToken}>Kaydet</button>
+        </label>
+      {/if}
+      {#if message}<p class="message">{message}</p>{/if}
+    </section>
+  {/if}
+
+  <section class="sources">
+    {#each Object.entries(library.sources) as [source, state] (source)}
+      <span class="source {state.state}">
+        {source}:
+        {#if state.state === "done"}{state.updated} güncellendi
+        {:else if state.state === "skipped"}{state.reason}
+        {:else if state.state === "failed"}{state.error}
+        {:else}çalışıyor…{/if}
+      </span>
+    {/each}
+  </section>
+
+  <table>
+    <thead>
+      <tr>
+        <th>appid</th><th>Ad</th><th>Sahip</th><th>Alındı</th><th>Süre</th><th>İnceleme</th><th>Sayı</th>
+        <th>%</th><th>MC</th><th>Yayıncı</th><th>Fiyat</th><th>Başarım</th><th>Tag</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each library.rows as id (id)}
+        {@const g = library.games[id] ?? {}}
+        <tr>
+          <td class="num">{id}</td>
+          <td>{g.name ?? "·"}</td>
+          <td class="num">{Array.isArray(g.owners) ? g.owners.length : "·"}</td>
+          <td>{fmt.date(g.acquired_at) || "·"}</td>
+          <td class="num">{fmt.hours(g.playtime_minutes) || "·"}</td>
+          <td>{g.review_label ?? "·"}</td>
+          <td class="num">{fmt.count(g.review_count) || "·"}</td>
+          <td class="num">{g.review_percentage ?? "·"}</td>
+          <td class="num">{g.metacritic_score ?? "·"}</td>
+          <td>{fmt.list(g.publishers) || "·"}</td>
+          <td class="num">{fmt.price(g.price_cents) || "·"}</td>
+          <td class="num">{fmt.achievements(g.achievements) || "·"}</td>
+          <td>{fmt.tags(g.tag_ids, library.tagNames) || "·"}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 </main>
 
 <style>
   main {
-    display: grid;
-    place-content: center;
-    min-height: 100vh;
-    margin: 0;
     font-family: system-ui, sans-serif;
-    text-align: center;
+    font-size: 13px;
+    padding: 12px;
   }
-  .version {
+  header {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0;
+  }
+  small,
+  .count {
     opacity: 0.6;
-    min-height: 1.5em;
+  }
+  .setup label {
+    display: block;
+    margin: 6px 0;
+  }
+  .setup input,
+  .setup textarea {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .problem,
+  .warn,
+  .failed {
+    color: #c0392b;
+  }
+  .sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .source {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #8881;
+  }
+  .done {
+    color: #1e8449;
+  }
+  .skipped {
+    color: #9a7d0a;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  th,
+  td {
+    border-bottom: 1px solid #8883;
+    padding: 2px 6px;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 </style>

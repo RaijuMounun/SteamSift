@@ -3,8 +3,10 @@
 //! Every function that touches Steam's files takes the path from its caller, so tests run on
 //! fixtures and never on the user's real Steam folder.
 
+pub mod app;
 pub mod cache;
 pub mod loader;
+pub mod secrets;
 pub mod sources;
 pub mod steam;
 
