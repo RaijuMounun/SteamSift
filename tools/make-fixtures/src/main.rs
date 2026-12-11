@@ -1,6 +1,9 @@
 //! Makes sanitized test fixtures from a real Steam account's cloud-storage files.
 //!
-//! Usage: `cargo run -p make-fixtures -- <Steam>/userdata/<accountid>/config/cloudstorage`
+//! Usage:
+//! - `cargo run -p make-fixtures -- <Steam>/userdata/<accountid>/config/cloudstorage`
+//! - `cargo run -p make-fixtures -- --appinfo <Steam>/appcache/appinfo.vdf`: keeps a few
+//!   well-known public apps (not the user's library) plus the key string table.
 //!
 //! Reads the source files only; never writes to them. Output goes to
 //! `tests/fixtures/steam/` at the workspace root (spec 001, section 3).
@@ -33,6 +36,12 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    if env::args().nth(1).as_deref() == Some("--appinfo") {
+        let path = env::args()
+            .nth(2)
+            .ok_or("usage: make-fixtures --appinfo <appinfo.vdf>")?;
+        return appinfo_fixture(Path::new(&path));
+    }
     let source = env::args()
         .nth(1)
         .map(PathBuf::from)
@@ -127,5 +136,63 @@ fn trim_collection(entry: &mut Value) -> Result<(), String> {
         }
     }
     *value = Value::String(serde_json::to_string(&inner).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+/// Well-known public apps kept in the appinfo fixture, when the source file has them.
+const PUBLIC_APPIDS: [u32; 7] = [220, 620, 730, 440, 570, 400, 271_590];
+const APPINFO_V41: u32 = 0x0756_4429;
+
+/// Writes `appinfo.vdf` with only the public apps above. Records are copied byte for byte;
+/// their keys point into the string table, which holds key names only, so it is copied whole.
+fn appinfo_fixture(source: &Path) -> Result<(), String> {
+    let bytes = fs::read(source).map_err(|e| format!("read {}: {e}", source.display()))?;
+    let u32_at = |at: usize| -> Result<u32, String> {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .ok_or_else(|| format!("truncated at {at}"))
+    };
+    if u32_at(0)? != APPINFO_V41 {
+        return Err("only appinfo.vdf v41 is supported".into());
+    }
+    let table_offset = bytes
+        .get(8..16)
+        .map(|b| i64::from_le_bytes(b.try_into().unwrap_or_default()))
+        .and_then(|o| usize::try_from(o).ok())
+        .ok_or("bad string table offset")?;
+
+    let mut kept = Vec::new();
+    let mut pos = 16;
+    loop {
+        let appid = u32_at(pos)?;
+        if appid == 0 {
+            break;
+        }
+        let size = u32_at(pos + 4)? as usize;
+        let end = pos + 8 + size;
+        if PUBLIC_APPIDS.contains(&appid) {
+            kept.extend_from_slice(bytes.get(pos..end).ok_or("truncated record")?);
+            println!("kept app {appid}");
+        }
+        pos = end;
+    }
+    kept.extend(0u32.to_le_bytes());
+
+    let mut out = Vec::new();
+    out.extend(APPINFO_V41.to_le_bytes());
+    out.extend(bytes.get(4..8).ok_or("truncated header")?);
+    out.extend(
+        i64::try_from(16 + kept.len())
+            .map_err(|e| e.to_string())?
+            .to_le_bytes(),
+    );
+    out.extend(kept);
+    out.extend(bytes.get(table_offset..).ok_or("truncated string table")?);
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/steam");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join("appinfo.vdf"), out).map_err(|e| e.to_string())?;
+    println!("wrote appinfo.vdf");
     Ok(())
 }

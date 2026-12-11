@@ -1,6 +1,6 @@
 # Spec 002: M1, read everything
 
-- Status: **draft** (2026-12-11), waiting for the user's approval
+- Status: **approved** (2026-12-11, by the user)
 - Milestone: M1 (`docs/milestones.md`)
 - Based on:
   - `docs/research/2026-12-11-m1-data-sources.md` (formats, endpoints, load order);

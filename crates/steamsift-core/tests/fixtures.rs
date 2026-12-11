@@ -61,3 +61,20 @@ fn keeps_entries_with_and_without_a_conflict_method() {
             .any(|e| e.conflict_resolution_method.is_none())
     );
 }
+
+#[test]
+fn reads_the_real_appinfo_format() {
+    use steamsift_core::steam::appinfo::{app_meta, read_appinfo};
+    let records = read_appinfo(&fixture("appinfo.vdf")).unwrap();
+    assert!(records.len() >= 4);
+    let portal2 = records
+        .iter()
+        .find(|r| r.appid == 620)
+        .map(app_meta)
+        .unwrap();
+    assert_eq!(portal2.name.as_deref(), Some("Portal 2"));
+    assert_eq!(portal2.app_type.as_deref(), Some("game"));
+    assert!(portal2.review_score.is_some());
+    assert!(portal2.publishers.iter().any(|p| p == "Valve"));
+    assert!(!portal2.tag_ids.is_empty());
+}
