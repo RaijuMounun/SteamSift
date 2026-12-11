@@ -2,7 +2,7 @@
 
 Project decisions, newest first. Read this first in every new conversation and after every context compaction. Add an entry whenever something is decided; don't rewrite old entries, supersede them.
 
-## Where things stand (updated 2026-12-07)
+## Where things stand (updated 2026-12-11)
 
 - **Phase:** pre-production. `docs/vision.md` v0.3 approved, no open vision questions. ADR 0001 (Tauri 2) accepted.
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
@@ -11,7 +11,15 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Milestones:** `docs/milestones.md` approved 2026-12-07 (M0 skeleton … M5 New; MVP = M4 + M5).
 - **M0:** implemented 2026-12-09 (skeleton, fixtures, cloud-storage parser, CI). Done when CI is green on GitHub.
 - **M0 done:** CI green on GitHub (2026-12-09).
-- **Next:** spec 002 (M1, read everything) drafted 2026-12-11, waiting for the user. Data-source research: `docs/research/2026-12-11-m1-data-sources.md`.
+- **M1:** spec 002 approved 2026-12-11 and implemented the same day: appinfo/text-VDF/local readers, network sources, per-field SQLite cache, loading pipeline, Credential Manager, debug table. Checks pass locally. Real-data try without credentials: local data for the whole library in about 0.3 s, a second launch shows everything from the cache in about 20 ms.
+- **Next:** the user pastes a Web API key and the family token into the debug view; then answer spec 002 §7 (achievements API for family-shared games, token lifetime, GetItems without a key) and close M1.
+
+## 2026-12-11: M1 implementation choices (Claude, within spec 002)
+- **The appinfo fixture lives at `tests/fixtures/steam/appcache/appinfo.vdf`**, mirroring Steam's layout, so the loader runs on the fixture folder as if it were a Steam install.
+- **Dependencies are optimized in dev builds** (`[profile.dev.package."*"] opt-level = 2`). A debug load of the real library took 4.2 s, mostly unoptimized SQLite; with this it takes 0.3 s. Our own crates stay at opt-level 0 for fast compiles.
+- **Without a game list** (no family token on the first run) the debug view shows every app that appinfo marks as a game, so the user sees their library at once.
+- **"Asked, nothing found" is stored as `null`** (delisted store items, apps without achievements), so they are not re-asked before their TTL.
+- **Non-game values** (the tag name list) go in a `meta` table in the same cache.
 ## 2026-12-09: M0 implementation choices (Claude, within spec 001)
 - **SvelteKit 3, not 2.** Every SvelteKit 2 release is flagged by `npm audit` (one high advisory, about server features a static Tauri app doesn't use). Kit 3 is clean. Its changes, applied: the config lives in `vite.config.js` (no `svelte.config.js`), `tsconfig.json` extends `$app/tsconfig`, and the `$lib` alias is kept with `alias: { $lib: "src/lib" }`, because Kit 3's default `#lib` subpath import did not type-check without file extensions. WinRice is still on Kit 2; the same migration will apply there.
 - **The fixture maker is a small Rust crate** (`tools/make-fixtures`) instead of a script, so it needs no Python. It refuses to write output that still contains the account ID.

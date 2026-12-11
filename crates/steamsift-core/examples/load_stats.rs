@@ -20,7 +20,11 @@ async fn main() {
                 let mut sources: Vec<_> = values.iter().map(|v| v.source.as_str()).collect();
                 sources.sort_unstable();
                 sources.dedup();
-                println!("{at:>6} ms  fields: {} from {}", values.len(), sources.join(", "));
+                println!(
+                    "{at:>6} ms  fields: {} from {}",
+                    values.len(),
+                    sources.join(", ")
+                );
             }
             LoadEvent::TagNames { tags } => println!("{at:>6} ms  tag names: {}", tags.len()),
             LoadEvent::Status { source, state } => println!("{at:>6} ms  {source}: {state:?}"),
