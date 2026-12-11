@@ -4,6 +4,7 @@
 //! fixtures and never on the user's real Steam folder.
 
 pub mod cache;
+pub mod sources;
 pub mod steam;
 
 /// The app version, from the workspace `Cargo.toml`.

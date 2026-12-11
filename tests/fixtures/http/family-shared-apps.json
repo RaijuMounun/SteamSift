@@ -1,0 +1,6 @@
+{"response":{"apps":[
+ {"appid":620,"owner_steamids":["76561197972611407"],"name":"Portal 2","sort_as":"portal 2","capsule_filename":"library_600x900.jpg","img_icon_hash":"abc","exclude_reason":0,"rt_time_acquired":1700000000,"rt_last_played":1780000000,"rt_playtime":754,"app_type":1,"content_descriptors":[]},
+ {"appid":220,"owner_steamids":["76561197972611408","76561197972611407"],"name":"Half-Life 2","exclude_reason":0,"rt_time_acquired":1790000000,"rt_last_played":0,"rt_playtime":0,"app_type":1},
+ {"appid":228980,"owner_steamids":["76561197972611408"],"name":"Steamworks Common Redistributables","exclude_reason":0,"rt_time_acquired":1600000000,"app_type":4},
+ {"appid":440,"owner_steamids":["76561197972611408"],"name":"Team Fortress 2","exclude_reason":3,"rt_time_acquired":1650000000,"app_type":1}
+],"owner_steamid":"76561197972611407"}}

@@ -1,0 +1,112 @@
+//! Achievement progress through `ISteamUserStats/GetPlayerAchievements` (Web API key), one app
+//! per call. Used only for games with no local `librarycache` entry (spec 002, tier 3).
+
+use super::{Http, HttpResponse, SourceError, check_status, url_with};
+use crate::steam::local::AchievementProgress;
+use serde::Deserialize;
+
+const GET_PLAYER_ACHIEVEMENTS: &str =
+    "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/";
+
+/// Progress for one app. `Ok(None)`: the app has no achievements.
+pub async fn fetch_progress(
+    http: &impl Http,
+    api_key: &str,
+    steamid64: u64,
+    appid: u32,
+) -> Result<Option<AchievementProgress>, SourceError> {
+    let steamid = steamid64.to_string();
+    let appid_text = appid.to_string();
+    let url = url_with(
+        GET_PLAYER_ACHIEVEMENTS,
+        &[
+            ("key", api_key),
+            ("steamid", &steamid),
+            ("appid", &appid_text),
+        ],
+    );
+    let response = http.get(&url).await?;
+    // Apps without stats answer 400 with `success: false`; that is a valid "none".
+    if response.status == 400 {
+        return parse_progress(&response.body);
+    }
+    parse_progress(&check_status(HttpResponse { ..response })?)
+}
+
+pub fn parse_progress(body: &str) -> Result<Option<AchievementProgress>, SourceError> {
+    #[derive(Deserialize)]
+    struct Root {
+        playerstats: Stats,
+    }
+    #[derive(Deserialize)]
+    struct Stats {
+        #[serde(default)]
+        success: bool,
+        achievements: Option<Vec<Achievement>>,
+        error: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Achievement {
+        achieved: u8,
+    }
+    let root: Root = serde_json::from_str(body)?;
+    let stats = root.playerstats;
+    if !stats.success {
+        return match stats.error.as_deref() {
+            Some(e) if e.contains("no stats") => Ok(None),
+            Some(e) => Err(SourceError::Format(e.to_owned())),
+            None => Err(SourceError::Format("unsuccessful response".into())),
+        };
+    }
+    let list = stats.achievements.unwrap_or_default();
+    if list.is_empty() {
+        return Ok(None);
+    }
+    let total = u32::try_from(list.len()).unwrap_or(u32::MAX);
+    let unlocked =
+        u32::try_from(list.iter().filter(|a| a.achieved == 1).count()).unwrap_or(u32::MAX);
+    Ok(Some(AchievementProgress { unlocked, total }))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::super::fake::FakeHttp;
+    use super::*;
+
+    #[tokio::test]
+    async fn counts_unlocked_achievements() {
+        let http = FakeHttp::default().route(
+            "appid=620",
+            200,
+            &FakeHttp::fixture("achievements-620.json"),
+        );
+        let progress = fetch_progress(&http, "KEY", 1, 620).await.unwrap().unwrap();
+        assert_eq!(
+            progress,
+            AchievementProgress {
+                unlocked: 2,
+                total: 3
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn apps_without_stats_are_none() {
+        let http = FakeHttp::default().route(
+            "appid=1",
+            400,
+            &FakeHttp::fixture("achievements-nostats.json"),
+        );
+        assert_eq!(fetch_progress(&http, "KEY", 1, 1).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_private_profile_is_unauthorized() {
+        let http = FakeHttp::default().route("appid=1", 403, "");
+        assert_eq!(
+            fetch_progress(&http, "KEY", 1, 1).await,
+            Err(SourceError::Unauthorized(403))
+        );
+    }
+}
