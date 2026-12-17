@@ -15,6 +15,10 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **M1 blocker:** Steam stopped giving the family token to web pages (December 2026). Spec 002 revision 1 (in-app Steam login) approved 2026-12-18.
 - **Next:** spike for the in-app login (WebView2 login, reading the window's `steamLoginSecure` cookie, hidden renewal), then implement it and close M1.
 
+## 2026-12-18: Branches and pull requests; no more pushes to main (the user)
+- Every change goes on its own branch. Claude opens a pull request, and the user runs the code review on it. Claude never merges.
+- The M1 commits up to `b7e1d1b` went to main before this decision. The first pull request (`m1-quality`) reviews all of M1 and fixes what the review finds.
+
 ## 2026-12-18: Family list through an in-app Steam login (spec 002 revision 1, approved by the user)
 - **Why:** the token page (`pointssummary/ajaxgetasyncconfig`) no longer returns the token, and no store page source holds it. The two options were an in-app login window and asking the user to copy the `steamLoginSecure` cookie by hand. The user chose the login window: Steam's own page takes the password, the session renews itself, and the user never handles a session secret. The cookie paste would mean copying a full store session by hand, about once a day.
 - **The Web API key stays** in Credential Manager. It is checked on save and before each achievements run.
