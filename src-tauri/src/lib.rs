@@ -14,6 +14,7 @@ const RENEW_WINDOW: &str = "steam-renew";
 /// Sent to the main window when the user finished logging in.
 const LOGIN_EVENT: &str = "steam-login";
 const RENEW_TIMEOUT: Duration = Duration::from_secs(20);
+const RENEW_POLL: Duration = Duration::from_millis(500);
 
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -113,33 +114,43 @@ async fn family_token(app: &AppHandle) -> Option<FamilyToken> {
     if app::token_is_fresh(&token) {
         return Some(token);
     }
-    if let Err(e) = renew_session(app).await {
-        eprintln!("Steam session renewal failed: {e}");
+    match renew_session(app).await {
+        Ok(renewed) => Some(renewed),
+        Err(e) => {
+            eprintln!("Steam session renewal failed: {e}");
+            // The loader reports the expired token and serves the family list from the cache.
+            Some(token)
+        }
     }
-    // Return whatever there is; an expired token is reported by the loader.
-    session_token(app).await.or(Some(token))
 }
 
-async fn renew_session(app: &AppHandle) -> Result<(), String> {
+/// One renewal at a time; a second caller waits and then finds the fresh token.
+static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn renew_session(app: &AppHandle) -> Result<FamilyToken, String> {
+    let _one_at_a_time = RENEWING.lock().await;
+    if let Some(token) = session_token(app).await.filter(app::token_is_fresh) {
+        return Ok(token);
+    }
     let url = Url::parse(family::RENEW_URL).map_err(|e| e.to_string())?;
-    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
     let window = WebviewWindowBuilder::new(app, RENEW_WINDOW, WebviewUrl::External(url))
         .visible(false)
         .on_navigation(|url| family::is_steam_url(url.as_str()))
-        .on_page_load(move |_, payload| {
-            if payload.event() == PageLoadEvent::Finished
-                && payload.url().host_str() == Some("store.steampowered.com")
-            {
-                let _ = done_tx.send(());
-            }
-        })
         .build()
         .map_err(|e| e.to_string())?;
-    let finished = tokio::time::timeout(RENEW_TIMEOUT, done_rx.recv()).await;
+    // Steam renews the session through redirects and page scripts; wait until the cookie
+    // really holds a fresh token, not just until the first page has loaded.
+    let renewed = tokio::time::timeout(RENEW_TIMEOUT, async {
+        loop {
+            tokio::time::sleep(RENEW_POLL).await;
+            if let Some(token) = session_token(app).await.filter(app::token_is_fresh) {
+                return token;
+            }
+        }
+    })
+    .await;
     let _ = window.close();
-    finished
-        .map(|_| ())
-        .map_err(|_| "Steam did not answer in time".to_owned())
+    renewed.map_err(|_| "Steam did not renew the session in time".to_owned())
 }
 
 /// Starts the desktop app.

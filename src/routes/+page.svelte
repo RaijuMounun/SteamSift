@@ -19,8 +19,14 @@
     setup = await invoke<SetupStatus>("setup_status");
   }
 
+  // A load asked for while one runs (after a login or a new key) runs when it ends.
+  let reloadRequested = false;
+
   async function load() {
-    if (loading) return;
+    if (loading) {
+      reloadRequested = true;
+      return;
+    }
     loading = true;
     library.finished = false;
     const channel = new Channel<LoadEvent>();
@@ -31,6 +37,10 @@
       message = String(e);
     } finally {
       loading = false;
+    }
+    if (reloadRequested) {
+      reloadRequested = false;
+      void load();
     }
   }
 
