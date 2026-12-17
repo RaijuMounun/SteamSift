@@ -105,6 +105,11 @@ pub async fn save_api_key(key: &str) -> Result<(), String> {
     secrets::save(Secret::ApiKey, key).map_err(|e| e.to_string())
 }
 
+/// Forgets the saved Web API key, so the user can enter a new one.
+pub fn delete_api_key() -> Result<(), String> {
+    secrets::delete(Secret::ApiKey).map_err(|e| e.to_string())
+}
+
 /// Whether a token is still good for a few minutes; if not, the caller renews the session.
 pub fn token_is_fresh(token: &FamilyToken) -> bool {
     !token.is_expired(now() + 5 * 60)
@@ -113,7 +118,7 @@ pub fn token_is_fresh(token: &FamilyToken) -> bool {
 /// Runs one load, sending events until `Finished`. `data_dir` holds the cache.
 pub async fn load(
     data_dir: PathBuf,
-    family_token: Option<FamilyToken>,
+    family_token: impl Future<Output = Option<FamilyToken>> + Send,
     events: mpsc::UnboundedSender<LoadEvent>,
 ) -> Result<(), String> {
     let steam_dir = find_steam_dir().ok_or("Steam was not found on this computer.")?;
@@ -126,11 +131,16 @@ pub async fn load(
         steam_dir,
         account,
         api_key: secrets::load(Secret::ApiKey).ok().flatten(),
-        family_token,
         country: COUNTRY.to_owned(),
         now: now(),
     };
-    loader::run(Arc::new(Mutex::new(cache)), Arc::new(http), config, events)
-        .await
-        .map_err(|e| e.to_string())
+    loader::run(
+        Arc::new(Mutex::new(cache)),
+        Arc::new(http),
+        config,
+        family_token,
+        events,
+    )
+    .await
+    .map_err(|e| e.to_string())
 }

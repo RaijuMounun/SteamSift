@@ -11,7 +11,7 @@ async fn main() {
         .unwrap_or_else(|| std::env::temp_dir().join("steamsift-load-stats"));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let started = std::time::Instant::now();
-    let load = tokio::spawn(steamsift_core::app::load(data_dir, None, tx));
+    let load = tokio::spawn(steamsift_core::app::load(data_dir, async { None }, tx));
     while let Some(event) = rx.recv().await {
         let at = started.elapsed().as_millis();
         match event {

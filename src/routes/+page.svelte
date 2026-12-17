@@ -10,6 +10,8 @@
   const library = new Library();
   let setup = $state<SetupStatus | null>(null);
   let apiKey = $state("");
+  // Shown when there is no key, when Steam refused the saved one, or when the user asks.
+  let changingKey = $state(false);
   let message = $state("");
   let loading = $state(false);
 
@@ -36,9 +38,20 @@
     try {
       await invoke("save_api_key", { key: apiKey });
       apiKey = "";
+      changingKey = false;
       message = "API anahtarı kaydedildi.";
       await refreshSetup();
       void load();
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  async function forgetKey() {
+    try {
+      await invoke("delete_api_key");
+      message = "API anahtarı silindi.";
+      await refreshSetup();
     } catch (e) {
       message = String(e);
     }
@@ -61,6 +74,10 @@
       message = String(e);
     }
   }
+
+  const keyRefused = $derived(
+    library.sources.achievements?.state === "failed" && library.sources.achievements.error.includes("Web API key"),
+  );
 
   onMount(() => {
     void refreshSetup().then(load);
@@ -87,12 +104,14 @@
     <section class="setup">
       <p>
         Hesap: <strong>{setup.account?.persona_name ?? "—"}</strong>
-        · API anahtarı: {setup.has_api_key ? "var" : "yok"}
+        · API anahtarı:
+        {#if setup.has_api_key}var <button onclick={() => (changingKey = !changingKey)}>Değiştir</button>
+          <button onclick={forgetKey}>Sil</button>{:else}yok{/if}
         · Steam girişi:
         {#if setup.steam_login}var <button onclick={logout}>Çıkış yap</button>{:else}yok
           <button onclick={login}>Steam'e giriş yap</button>{/if}
       </p>
-      {#if !setup.has_api_key}
+      {#if !setup.has_api_key || changingKey || keyRefused}
         <label>
           Web API anahtarı (<code>{setup.api_key_page}</code>)
           <input bind:value={apiKey} placeholder="32 karakter" />

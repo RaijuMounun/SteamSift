@@ -31,6 +31,11 @@ async fn save_api_key(key: String) -> Result<(), String> {
     app::save_api_key(&key).await
 }
 
+#[tauri::command]
+fn delete_api_key() -> Result<(), String> {
+    app::delete_api_key()
+}
+
 /// Opens Steam's own login page in a separate window that can only show Steam's sites and has
 /// no access to SteamSift's commands (spec 002 revision 1).
 #[tauri::command]
@@ -71,7 +76,6 @@ async fn steam_logout(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn start_load(app: AppHandle, on_event: Channel<LoadEvent>) -> Result<(), String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let token = family_token(&app).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let forward = tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
@@ -80,7 +84,8 @@ async fn start_load(app: AppHandle, on_event: Channel<LoadEvent>) -> Result<(), 
             }
         }
     });
-    let result = app::load(data_dir, token, tx).await;
+    // The token is renewed while the cache and local files are already loading.
+    let result = app::load(data_dir, family_token(&app), tx).await;
     let _ = forward.await;
     result
 }
@@ -148,6 +153,7 @@ pub fn run() {
             app_version,
             setup_status,
             save_api_key,
+            delete_api_key,
             open_steam_login,
             steam_logout,
             start_load

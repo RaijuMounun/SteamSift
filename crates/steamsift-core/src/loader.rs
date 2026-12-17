@@ -39,7 +39,6 @@ pub struct LoadConfig {
     pub steam_dir: PathBuf,
     pub account: Account,
     pub api_key: Option<String>,
-    pub family_token: Option<FamilyToken>,
     /// Store country for prices, e.g. `TR`.
     pub country: String,
     /// Unix seconds.
@@ -133,10 +132,14 @@ fn lock(cache: &SharedCache) -> std::sync::MutexGuard<'_, Cache> {
 }
 
 /// Runs one full load and sends events to `events` until [`LoadEvent::Finished`].
+///
+/// `family_token` is awaited only by the family source, after the cache and the local files are
+/// already on their way, so renewing an expired Steam session delays nothing else.
 pub async fn run<H: Http + 'static>(
     cache: SharedCache,
     http: Arc<H>,
     config: LoadConfig,
+    family_token: impl Future<Output = Option<FamilyToken>> + Send,
     events: mpsc::UnboundedSender<LoadEvent>,
 ) -> Result<(), LoadError> {
     let (raw_tx, raw_rx) = mpsc::unbounded_channel();
@@ -174,20 +177,20 @@ pub async fn run<H: Http + 'static>(
     let tags = tokio::spawn(load_tag_names(Arc::clone(&ctx)));
 
     // Tier 1, then tiers 2 and 3, which need the game list.
-    let mut games = load_family(&ctx).await;
-    let mut local = Some(local);
+    let mut games = load_family(&ctx, family_token.await).await;
+    let mut store =
+        (!games.is_empty()).then(|| tokio::spawn(load_store(Arc::clone(&ctx), games.clone())));
+    // Achievements skip games with local data, and the fallback game list comes from local
+    // data, so both wait for the local source.
+    let _ = local.await;
     if games.is_empty() {
-        // No family list and nothing cached: work on the games Steam knows locally, so store
-        // data and achievements still arrive. Needs the local source to finish first.
-        if let Some(task) = local.take() {
-            let _ = task.await;
-        }
+        // No family list and nothing cached: work on the games Steam knows locally.
         games = local_games(&ctx);
+        store = Some(tokio::spawn(load_store(Arc::clone(&ctx), games.clone())));
     }
-    let store = tokio::spawn(load_store(Arc::clone(&ctx), games.clone()));
     let achievements = tokio::spawn(load_achievements(Arc::clone(&ctx), games));
 
-    for task in local.into_iter().chain([tags, store, achievements]) {
+    for task in store.into_iter().chain([tags, achievements]) {
         let _ = task.await;
     }
     drop(ctx); // closes the raw channel, so the batcher flushes and ends
@@ -333,10 +336,10 @@ fn achievements_json(p: AchievementProgress) -> Value {
 
 /// The family list. Returns the games to work on: the family's playable games, or the cached
 /// game set when the family list is unavailable.
-async fn load_family<H: Http>(ctx: &Ctx<H>) -> Vec<u32> {
+async fn load_family<H: Http>(ctx: &Ctx<H>, token: Option<FamilyToken>) -> Vec<u32> {
     ctx.status("family", SourceState::Running);
     let cached = || lock(&ctx.cache).known_games().unwrap_or_default();
-    let Some(token) = &ctx.config.family_token else {
+    let Some(token) = &token else {
         ctx.status(
             "family",
             SourceState::Skipped {
@@ -345,6 +348,18 @@ async fn load_family<H: Http>(ctx: &Ctx<H>) -> Vec<u32> {
         );
         return cached();
     };
+    if token
+        .steamid64
+        .is_some_and(|id| id != ctx.config.account.steamid64)
+    {
+        ctx.status(
+            "family",
+            SourceState::Skipped {
+                reason: "the Steam login is for a different account than this PC's Steam: log in again with the same account".into(),
+            },
+        );
+        return cached();
+    }
     if token.is_expired(ctx.config.now) {
         ctx.status(
             "family",
@@ -722,20 +737,26 @@ mod tests {
         .unwrap()
     }
 
-    fn config(api_key: Option<&str>, family_token: Option<FamilyToken>) -> LoadConfig {
-        LoadConfig {
-            steam_dir: steam_dir(),
-            account: Account {
-                steamid64: 76_561_197_972_611_406,
-                account_name: "fixture".into(),
-                persona_name: "Fixture".into(),
-                last_login: 0,
+    /// A load setup: the config and the family token the shell would hand over.
+    fn config(
+        api_key: Option<&str>,
+        family_token: Option<FamilyToken>,
+    ) -> (LoadConfig, Option<FamilyToken>) {
+        (
+            LoadConfig {
+                steam_dir: steam_dir(),
+                account: Account {
+                    steamid64: 76_561_197_972_611_406,
+                    account_name: "fixture".into(),
+                    persona_name: "Fixture".into(),
+                    last_login: 0,
+                },
+                api_key: api_key.map(str::to_owned),
+                country: "TR".into(),
+                now: NOW,
             },
-            api_key: api_key.map(str::to_owned),
             family_token,
-            country: "TR".into(),
-            now: NOW,
-        }
+        )
     }
 
     fn full_http() -> FakeHttp {
@@ -761,9 +782,15 @@ mod tests {
             .route("GetPlayerSummaries", 200, "{}")
     }
 
-    async fn collect(cache: SharedCache, http: FakeHttp, config: LoadConfig) -> Vec<LoadEvent> {
+    async fn collect(
+        cache: SharedCache,
+        http: FakeHttp,
+        (config, token): (LoadConfig, Option<FamilyToken>),
+    ) -> Vec<LoadEvent> {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        run(cache, Arc::new(http), config, tx).await.unwrap();
+        run(cache, Arc::new(http), config, async { token }, tx)
+            .await
+            .unwrap();
         let mut events = Vec::new();
         while let Some(e) = rx.recv().await {
             events.push(e);
@@ -940,7 +967,7 @@ mod tests {
             .route("GetTagList", 200, &FakeHttp::fixture("store-taglist.json"));
         // A Steam folder with no local achievement cache, so the API is needed.
         let mut cfg = config(Some("BAD"), Some(token()));
-        cfg.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
+        cfg.0.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
         let events = collect(new_cache(), http, cfg).await;
         assert_eq!(
             state(&events, "achievements"),
@@ -968,7 +995,7 @@ mod tests {
     async fn achievements_are_asked_only_for_owned_games() {
         // No local achievement cache; 620 is owned, 220 is family-shared.
         let mut cfg = config(Some("KEY"), Some(token()));
-        cfg.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
+        cfg.0.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
         let http = full_http();
         let events = collect(new_cache(), http, cfg).await;
         let api: Vec<_> = fields(&events)
@@ -977,6 +1004,37 @@ mod tests {
             .map(|v| v.appid)
             .collect();
         assert_eq!(api, vec![620]);
+    }
+
+    #[tokio::test]
+    async fn a_login_for_another_account_is_not_used() {
+        let mut other = token();
+        other.steamid64 = Some(76_561_197_960_287_930);
+        let events = collect(new_cache(), full_http(), config(None, Some(other))).await;
+        assert!(matches!(
+            state(&events, "family"),
+            Some(SourceState::Skipped { reason }) if reason.contains("different account")
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_session_renewal_does_not_delay_local_data() {
+        let (config, token) = config(None, Some(token()));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let slow_token = async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            token
+        };
+        run(new_cache(), Arc::new(full_http()), config, slow_token, tx)
+            .await
+            .unwrap();
+        let mut events = Vec::new();
+        while let Some(e) = rx.recv().await {
+            events.push(e);
+        }
+        let local = events.iter().position(|e| matches!(e, LoadEvent::Fields { values } if values.iter().any(|v| v.source == Source::AppInfo))).unwrap();
+        let family = events.iter().position(|e| matches!(e, LoadEvent::Fields { values } if values.iter().any(|v| v.source == Source::Family))).unwrap();
+        assert!(local < family);
     }
 
     #[tokio::test]
