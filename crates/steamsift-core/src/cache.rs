@@ -147,6 +147,8 @@ pub enum CacheError {
     Json(#[from] serde_json::Error),
     #[error("cache was written by a newer SteamSift (schema {0})")]
     NewerSchema(i32),
+    #[error("cache file error: {0}")]
+    Io(std::io::Error),
 }
 
 #[derive(Debug)]
@@ -205,7 +207,7 @@ impl Cache {
         let mut stored = Vec::new();
         {
             let mut existing = tx.prepare_cached(
-                "SELECT source, value_json FROM game_field WHERE appid = ?1 AND field = ?2",
+                "SELECT source, value_json, fetched_at FROM game_field WHERE appid = ?1 AND field = ?2",
             )?;
             let mut upsert = tx.prepare_cached(
                 "INSERT INTO game_field (appid, field, value_json, source, fetched_at)
@@ -217,14 +219,21 @@ impl Cache {
             )?;
             for v in values {
                 let json = serde_json::to_string(&v.value)?;
-                let old: Option<(String, String)> = existing
+                let old: Option<(String, String, i64)> = existing
                     .query_row(params![v.appid, v.field.as_str()], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                     })
                     .optional()?;
-                if let Some((old_source, old_json)) = old {
+                if let Some((old_source, old_json, old_at)) = old {
                     let old_rank = Source::parse(&old_source).map_or(0, Source::rank);
-                    if old_rank > v.source.rank() {
+                    // Achievements change as the user plays, so the newest reading wins,
+                    // whichever source it came from.
+                    let keep_old = if v.field == Field::Achievements {
+                        old_at > v.fetched_at
+                    } else {
+                        old_rank > v.source.rank()
+                    };
+                    if keep_old {
                         continue;
                     }
                     if old_json == json && old_source == v.source.as_str() {
@@ -270,14 +279,19 @@ impl Cache {
         let mut out = Vec::new();
         for row in rows {
             let (appid, field, json, source, fetched_at) = row?;
-            // Rows from an unknown (newer) field or source are skipped, not fatal.
-            let (Some(field), Some(source)) = (Field::parse(&field), Source::parse(&source)) else {
+            // Rows from an unknown (newer) field or source, or a damaged value, are skipped,
+            // not fatal: the next load fetches them again.
+            let (Some(field), Some(source), Ok(value)) = (
+                Field::parse(&field),
+                Source::parse(&source),
+                serde_json::from_str(&json),
+            ) else {
                 continue;
             };
             out.push(FieldValue {
                 appid,
                 field,
-                value: serde_json::from_str(&json)?,
+                value,
                 source,
                 fetched_at,
             });
@@ -343,9 +357,12 @@ impl Cache {
             .transpose()
     }
 
-    /// Every game seen so far.
+    /// The games in the last family list seen. Games that left the family since are left out.
     pub fn known_games(&self) -> Result<Vec<u32>, CacheError> {
-        let mut stmt = self.conn.prepare("SELECT appid FROM game ORDER BY appid")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT appid FROM game WHERE last_seen = (SELECT MAX(last_seen) FROM game)
+             ORDER BY appid",
+        )?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -437,5 +454,61 @@ mod tests {
         assert_eq!(cache.all_values().unwrap().len(), 1);
         drop(cache);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn newer_achievements_win_whatever_the_source() {
+        let mut cache = Cache::open_in_memory().unwrap();
+        let api = value(
+            1,
+            Field::Achievements,
+            Value::Null,
+            Source::AchievementsApi,
+            10,
+        );
+        cache.put(&[api]).unwrap();
+        let local = value(
+            1,
+            Field::Achievements,
+            json!({"unlocked": 1, "total": 2}),
+            Source::LibraryCache,
+            20,
+        );
+        assert_eq!(
+            cache.put(std::slice::from_ref(&local)).unwrap(),
+            vec![local.clone()]
+        );
+        let older = value(
+            1,
+            Field::Achievements,
+            Value::Null,
+            Source::AchievementsApi,
+            15,
+        );
+        assert!(cache.put(&[older]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_damaged_row_is_skipped() {
+        let mut cache = Cache::open_in_memory().unwrap();
+        cache
+            .put(&[value(1, Field::Name, json!("ok"), Source::AppInfo, 1)])
+            .unwrap();
+        cache
+            .conn
+            .execute(
+                "INSERT INTO game_field VALUES (2, 'name', 'not json', 'appinfo', 1)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(cache.all_values().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn games_that_left_the_family_are_not_known() {
+        let mut cache = Cache::open_in_memory().unwrap();
+        cache.mark_seen(&[1, 2], 100).unwrap();
+        cache.mark_seen(&[1], 200).unwrap();
+        assert_eq!(cache.known_games().unwrap(), vec![1]);
     }
 }
