@@ -13,7 +13,9 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **M0 done:** CI green on GitHub (2026-12-09).
 - **M1:** spec 002 approved 2026-12-11 and implemented the same day: appinfo/text-VDF/local readers, network sources, per-field SQLite cache, loading pipeline, Credential Manager, debug table. Checks pass locally. Real-data try without credentials: local data for the whole library in about 0.3 s, a second launch shows everything from the cache in about 20 ms.
 - **M1 blocker:** Steam stopped giving the family token to web pages (December 2026). Spec 002 revision 1 (in-app Steam login) approved 2026-12-18.
-- **Next:** spike for the in-app login (WebView2 login, reading the window's `steamLoginSecure` cookie, hidden renewal), then implement it and close M1.
+- **In-app login:** implemented 2026-12-18. A live login test is waiting for the user's phone (Steam Guard needs the mobile app).
+- **M1 review:** one review pass found 17 issues (2 high, 7 medium, 8 low). All are fixed on branch `m1-quality`, in its pull request.
+- **Next:** the user reviews the `m1-quality` pull request. After that, the live login test closes M1.
 
 ## 2026-12-18: Branches and pull requests; no more pushes to main (the user)
 - Every change goes on its own branch. Claude opens a pull request, and the user runs the code review on it. Claude never merges.
