@@ -373,7 +373,9 @@ async fn load_family<H: Http>(ctx: &Ctx<H>) -> Vec<u32> {
             let mut values = Vec::new();
             for app in &games {
                 let (id, src) = (app.appid, Source::Family);
-                values.push(ctx.value(id, Field::Name, json!(app.name), src));
+                if !app.name.is_empty() {
+                    values.push(ctx.value(id, Field::Name, json!(app.name), src));
+                }
                 values.push(ctx.value(id, Field::AppType, json!("game"), src));
                 values.push(ctx.value(id, Field::Owners, json!(app.owners), src));
                 if let Some(t) = app.acquired_at {

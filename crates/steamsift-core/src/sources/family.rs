@@ -20,10 +20,14 @@ pub const SESSION_COOKIE: &str = "steamLoginSecure";
 
 /// Whether the login window may open `url`: Steam's own sites only, over HTTPS.
 pub fn is_steam_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
+    let Ok(url) = reqwest::Url::parse(url) else {
         return false;
     };
-    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("");
+    // A user name or password in the URL hides the real host (`https://steam.com:x@evil/`).
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let host = url.host_str().unwrap_or("");
     ["steampowered.com", "steamcommunity.com"]
         .iter()
         .any(|site| host == *site || host.ends_with(&format!(".{site}")))
@@ -264,6 +268,10 @@ mod tests {
             "https://steampowered.com.evil.example/",
             "https://evilsteampowered.com/",
             "https://example.com/?u=https://store.steampowered.com",
+            "https://store.steampowered.com:x@evil.example/",
+            "https://login.steampowered.com@evil.example/",
+            "https://user@store.steampowered.com/",
+            "not a url",
         ] {
             assert!(!is_steam_url(bad), "{bad}");
         }
