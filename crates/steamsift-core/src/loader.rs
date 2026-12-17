@@ -34,7 +34,7 @@ const RETRIES: u32 = 3;
 pub const KEY_REFUSED: &str = "Steam refused the Web API key. Create a new one at steamcommunity.com/dev/apikey and save it again.";
 
 /// What the loader needs. Paths come from the caller (spec 001).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LoadConfig {
     pub steam_dir: PathBuf,
     pub account: Account,
@@ -43,6 +43,19 @@ pub struct LoadConfig {
     pub country: String,
     /// Unix seconds.
     pub now: i64,
+}
+
+/// Leaves the API key out, so a logged config never shows it.
+impl std::fmt::Debug for LoadConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadConfig")
+            .field("steam_dir", &self.steam_dir)
+            .field("account", &self.account)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<hidden>"))
+            .field("country", &self.country)
+            .field("now", &self.now)
+            .finish()
+    }
 }
 
 /// A source's state, for the debug view and notices.
@@ -392,7 +405,9 @@ async fn load_family<H: Http>(ctx: &Ctx<H>, token: Option<FamilyToken>) -> Vec<u
                     values.push(ctx.value(id, Field::Name, json!(app.name), src));
                 }
                 values.push(ctx.value(id, Field::AppType, json!("game"), src));
-                values.push(ctx.value(id, Field::Owners, json!(app.owners), src));
+                // As strings: SteamIDs are too large for JavaScript numbers.
+                let owners: Vec<String> = app.owners.iter().map(u64::to_string).collect();
+                values.push(ctx.value(id, Field::Owners, json!(owners), src));
                 if let Some(t) = app.acquired_at {
                     values.push(ctx.value(id, Field::AcquiredAt, json!(t), src));
                 }

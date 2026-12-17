@@ -41,13 +41,24 @@ pub fn token_from_session_cookie(value: &str) -> Option<FamilyToken> {
 }
 
 /// A family access token.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FamilyToken {
     pub token: String,
     /// Unix seconds, from the token itself when it can be read.
     pub expires_at: Option<i64>,
     /// The SteamID64 the token belongs to, when it can be read.
     pub steamid64: Option<u64>,
+}
+
+/// Leaves the token out, so a logged value never shows it.
+impl std::fmt::Debug for FamilyToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FamilyToken")
+            .field("token", &"<hidden>")
+            .field("expires_at", &self.expires_at)
+            .field("steamid64", &self.steamid64)
+            .finish()
+    }
 }
 
 impl FamilyToken {
@@ -321,5 +332,11 @@ mod tests {
             fetch_family_group(&http, &token).await,
             Err(SourceError::Unauthorized(401))
         );
+    }
+
+    #[test]
+    fn debug_output_hides_the_token() {
+        let token = parse_token(&jwt("{}")).unwrap();
+        assert!(!format!("{token:?}").contains(&token.token));
     }
 }
