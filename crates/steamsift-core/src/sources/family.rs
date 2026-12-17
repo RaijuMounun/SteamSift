@@ -36,26 +36,18 @@ pub enum TokenError {
     NotLoggedIn,
 }
 
-/// Reads what the user pasted: the token page's JSON (`{"success":1,"data":{"webapi_token":..}}`)
-/// or the bare token.
+/// Reads what the user pasted: the token page's JSON (`{"success":1,"data":{"webapi_token":..}}`),
+/// the bare token, or any text that contains the token (a page's source, for example).
 pub fn parse_token_paste(text: &str) -> Result<FamilyToken, TokenError> {
     let text = text.trim();
-    let token = if text.starts_with('{') {
-        let json: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| TokenError::NotAToken)?;
-        match json.pointer("/data/webapi_token").and_then(|t| t.as_str()) {
-            Some(t) if !t.is_empty() => t.to_owned(),
-            Some(_) => return Err(TokenError::NotLoggedIn),
-            None => return Err(TokenError::NotAToken),
-        }
-    } else {
-        text.to_owned()
-    };
-    // A JWT: three base64url parts. Anything else is not a token.
-    let parts: Vec<_> = token.split('.').collect();
-    if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
-        return Err(TokenError::NotAToken);
+    if let Ok(json) = serde_json::from_str::<serde_json::Value>(text)
+        && let Some(t) = json.pointer("/data/webapi_token").and_then(|t| t.as_str())
+        && t.is_empty()
+    {
+        return Err(TokenError::NotLoggedIn);
     }
+    let token = find_jwt(text).ok_or(TokenError::NotAToken)?;
+    let parts: Vec<_> = token.split('.').collect();
     let claims: Option<serde_json::Value> = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(parts[1].trim_end_matches('='))
         .ok()
@@ -67,6 +59,17 @@ pub fn parse_token_paste(text: &str) -> Result<FamilyToken, TokenError> {
             .and_then(|c| c.get("sub")?.as_str()?.parse().ok()),
         token,
     })
+}
+
+/// The first JWT in `text`: three base64url parts, the first one a JSON header (`eyJ`).
+fn find_jwt(text: &str) -> Option<String> {
+    let is_jwt_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    text.split(|c: char| !is_jwt_char(c))
+        .find(|word| {
+            let parts: Vec<_> = word.split('.').collect();
+            word.starts_with("eyJ") && parts.len() == 3 && parts.iter().all(|p| !p.is_empty())
+        })
+        .map(str::to_owned)
 }
 
 /// One app in the family library.
@@ -193,7 +196,7 @@ mod tests {
 
     fn jwt(claims: &str) -> String {
         let b = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        format!("{}.{}.sig", b.encode("{}"), b.encode(claims))
+        format!("{}.{}.sig", b.encode(r#"{"alg":"none"}"#), b.encode(claims))
     }
 
     #[test]
@@ -208,6 +211,9 @@ mod tests {
         assert!(parsed.is_expired(1_800_000_000));
         // A bare token works too.
         assert_eq!(parse_token_paste(&token).unwrap().token, token);
+        // So does a page source that contains it.
+        let html = format!(r#"<div data-loyalty_webapi_token="&quot;{token}&quot;"></div>"#);
+        assert_eq!(parse_token_paste(&html).unwrap().token, token);
     }
 
     #[test]

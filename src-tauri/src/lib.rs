@@ -17,8 +17,8 @@ fn setup_status() -> SetupStatus {
 }
 
 #[tauri::command]
-fn save_api_key(key: String) -> Result<(), String> {
-    app::save_api_key(&key)
+async fn save_api_key(key: String) -> Result<(), String> {
+    app::save_api_key(&key).await
 }
 
 #[tauri::command]

@@ -5,8 +5,22 @@ use super::{Http, HttpResponse, SourceError, check_status, url_with};
 use crate::steam::local::AchievementProgress;
 use serde::Deserialize;
 
+const GET_PLAYER_SUMMARIES: &str = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/";
 const GET_PLAYER_ACHIEVEMENTS: &str =
     "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/";
+
+/// Checks a Web API key with a cheap call. `Ok(false)`: Steam refused it (revoked or wrong).
+pub async fn verify_api_key(http: &impl Http, api_key: &str) -> Result<bool, SourceError> {
+    let url = url_with(
+        GET_PLAYER_SUMMARIES,
+        &[("key", api_key), ("steamids", "76561197960435530")],
+    );
+    match check_status(http.get(&url).await?) {
+        Ok(_) => Ok(true),
+        Err(SourceError::Unauthorized(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
 
 /// Progress for one app. `Ok(None)`: the app has no achievements.
 pub async fn fetch_progress(
@@ -108,5 +122,13 @@ mod tests {
             fetch_progress(&http, "KEY", 1, 1).await,
             Err(SourceError::Unauthorized(403))
         );
+    }
+
+    #[tokio::test]
+    async fn verifies_keys() {
+        let http = FakeHttp::default().route("GetPlayerSummaries", 200, "{}");
+        assert_eq!(verify_api_key(&http, "KEY").await, Ok(true));
+        let http = FakeHttp::default().route("GetPlayerSummaries", 403, "");
+        assert_eq!(verify_api_key(&http, "KEY").await, Ok(false));
     }
 }

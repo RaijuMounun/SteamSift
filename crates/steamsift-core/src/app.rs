@@ -4,8 +4,8 @@
 use crate::cache::Cache;
 use crate::loader::{self, LoadConfig, LoadEvent};
 use crate::secrets::{self, Secret};
-use crate::sources::ReqwestHttp;
 use crate::sources::family::{self, FamilyToken, parse_token_paste};
+use crate::sources::{ReqwestHttp, achievements};
 use crate::steam::local::{Account, find_steam_dir, read_accounts};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -98,10 +98,16 @@ pub fn setup_status() -> SetupStatus {
     }
 }
 
-pub fn save_api_key(key: &str) -> Result<(), String> {
+/// Checks the key with Steam, then saves it. When Steam can't be reached the key is saved
+/// unchecked; a refused key is then reported by the next load.
+pub async fn save_api_key(key: &str) -> Result<(), String> {
     let key = key.trim();
     if key.len() != 32 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("A Steam Web API key is 32 letters and digits (0-9, A-F).".into());
+    }
+    let http = ReqwestHttp::new().map_err(|e| e.to_string())?;
+    if let Ok(false) = achievements::verify_api_key(&http, key).await {
+        return Err(loader::KEY_REFUSED.into());
     }
     secrets::save(Secret::ApiKey, key).map_err(|e| e.to_string())
 }

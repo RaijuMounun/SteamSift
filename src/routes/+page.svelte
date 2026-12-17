@@ -93,8 +93,9 @@
       {/if}
       {#if !setup.has_family_token || tokenExpired}
         <label>
-          Aile token'ı: Steam'e giriş yapmışken <code>{setup.token_page}</code> sayfasını aç, tüm metni kopyala, buraya
-          yapıştır
+          Aile token'ı: tarayıcıda Steam mağazasına giriş yapmışken <code>{setup.token_page}</code> adresini aç,
+          sayfadaki metnin tamamını kopyala (Ctrl+A, Ctrl+C) ve buraya yapıştır. Olmazsa
+          <code>store.steampowered.com</code> sayfasında Ctrl+U ile kaynağı aç ve hepsini yapıştır.
           <textarea bind:value={tokenPaste} rows="2"></textarea>
           <button onclick={saveToken}>Kaydet</button>
         </label>

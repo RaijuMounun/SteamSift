@@ -30,6 +30,8 @@ const ACHIEVEMENTS_TTL: i64 = DAY;
 const STORE_PARALLEL: usize = 2;
 const ACHIEVEMENTS_PARALLEL: usize = 4;
 const RETRIES: u32 = 3;
+/// Shown when Steam refuses the Web API key.
+pub const KEY_REFUSED: &str = "Steam refused the Web API key. Create a new one at steamcommunity.com/dev/apikey and save it again.";
 
 /// What the loader needs. Paths come from the caller (spec 001).
 #[derive(Debug, Clone)]
@@ -557,6 +559,16 @@ async fn load_achievements<H: Http + 'static>(ctx: Arc<Ctx<H>>, games: Vec<u32>)
         return;
     }
     ctx.status("achievements", SourceState::Running);
+    // One cheap check first, so a revoked key gives one clear message, not hundreds of errors.
+    if let Ok(false) = achievements::verify_api_key(&*ctx.http, &key).await {
+        ctx.status(
+            "achievements",
+            SourceState::Failed {
+                error: KEY_REFUSED.into(),
+            },
+        );
+        return;
+    }
     let limit = Arc::new(tokio::sync::Semaphore::new(ACHIEVEMENTS_PARALLEL));
     let steamid = ctx.config.account.steamid64;
     let mut tasks = Vec::new();
@@ -645,7 +657,12 @@ mod tests {
     fn token() -> FamilyToken {
         use base64::Engine;
         let b = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        parse_token_paste(&format!("{}.{}.sig", b.encode("{}"), b.encode("{}"))).unwrap()
+        parse_token_paste(&format!(
+            "{}.{}.sig",
+            b.encode(r#"{"alg":"none"}"#),
+            b.encode("{}")
+        ))
+        .unwrap()
     }
 
     fn config(api_key: Option<&str>, family_token: Option<FamilyToken>) -> LoadConfig {
@@ -844,6 +861,34 @@ mod tests {
             state(&events, "store"),
             Some(SourceState::Done { updated: 0 })
         ));
+    }
+
+    #[tokio::test]
+    async fn a_refused_key_gives_one_clear_message() {
+        let http = FakeHttp::default()
+            .route("GetPlayerSummaries", 403, "")
+            .route(
+                "GetFamilyGroupForUser",
+                200,
+                &FakeHttp::fixture("family-group.json"),
+            )
+            .route(
+                "GetSharedLibraryApps",
+                200,
+                &FakeHttp::fixture("family-shared-apps.json"),
+            )
+            .route("GetItems", 200, &FakeHttp::fixture("store-getitems.json"))
+            .route("GetTagList", 200, &FakeHttp::fixture("store-taglist.json"));
+        // A Steam folder with no local achievement cache, so the API is needed.
+        let mut cfg = config(Some("BAD"), Some(token()));
+        cfg.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
+        let events = collect(new_cache(), http, cfg).await;
+        assert_eq!(
+            state(&events, "achievements"),
+            Some(&SourceState::Failed {
+                error: KEY_REFUSED.into()
+            })
+        );
     }
 
     #[tokio::test]
