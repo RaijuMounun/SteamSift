@@ -174,17 +174,40 @@ pub async fn run<H: Http + 'static>(
     let tags = tokio::spawn(load_tag_names(Arc::clone(&ctx)));
 
     // Tier 1, then tiers 2 and 3, which need the game list.
-    let games = load_family(&ctx).await;
+    let mut games = load_family(&ctx).await;
+    let mut local = Some(local);
+    if games.is_empty() {
+        // No family list and nothing cached: work on the games Steam knows locally, so store
+        // data and achievements still arrive. Needs the local source to finish first.
+        if let Some(task) = local.take() {
+            let _ = task.await;
+        }
+        games = local_games(&ctx);
+    }
     let store = tokio::spawn(load_store(Arc::clone(&ctx), games.clone()));
     let achievements = tokio::spawn(load_achievements(Arc::clone(&ctx), games));
 
-    for task in [local, tags, store, achievements] {
+    for task in local.into_iter().chain([tags, store, achievements]) {
         let _ = task.await;
     }
     drop(ctx); // closes the raw channel, so the batcher flushes and ends
     let _ = batcher.await;
     let _ = events.send(LoadEvent::Finished);
     Ok(())
+}
+
+/// Every app the cache marks as a game.
+fn local_games<H>(ctx: &Ctx<H>) -> Vec<u32> {
+    let mut games: Vec<u32> = lock(&ctx.cache)
+        .all_values()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|v| v.field == Field::AppType && v.value == json!("game"))
+        .map(|v| v.appid)
+        .collect();
+    games.sort_unstable();
+    games.dedup();
+    games
 }
 
 /// Forwards events, merging field changes into one event per [`FLUSH_EVERY`].
@@ -569,15 +592,26 @@ async fn load_achievements<H: Http + 'static>(ctx: Arc<Ctx<H>>, games: Vec<u32>)
         );
         return;
     }
-    let limit = Arc::new(tokio::sync::Semaphore::new(ACHIEVEMENTS_PARALLEL));
     let steamid = ctx.config.account.steamid64;
+    // Private game details fail every request the same way: stop after the first one.
+    let private = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let limit = Arc::new(tokio::sync::Semaphore::new(ACHIEVEMENTS_PARALLEL));
     let mut tasks = Vec::new();
     for appid in todo {
         let (ctx, limit, key) = (Arc::clone(&ctx), Arc::clone(&limit), key.clone());
+        let private = Arc::clone(&private);
         tasks.push(tokio::spawn(async move {
             let _permit = limit.acquire().await;
-            let progress =
-                retry(|| achievements::fetch_progress(&*ctx.http, &key, steamid, appid)).await?;
+            if private.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(SourceError::PrivateProfile);
+            }
+            let progress = retry(|| achievements::fetch_progress(&*ctx.http, &key, steamid, appid))
+                .await
+                .inspect_err(|e| {
+                    if *e == SourceError::PrivateProfile {
+                        private.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                })?;
             // "No achievements" is stored as null, so the game is not asked again today.
             let value = progress.map_or(Value::Null, achievements_json);
             let v = ctx.value(appid, Field::Achievements, value, Source::AchievementsApi);
@@ -611,6 +645,9 @@ async fn finish<H>(
         }
     }
     let state = match first_error {
+        Some(error) if error == SourceError::PrivateProfile.to_string() => {
+            SourceState::Failed { error }
+        }
         Some(error) => SourceState::Failed {
             error: format!(
                 "{failures} request(s) failed, first: {error}; {updated} values updated"
@@ -888,6 +925,20 @@ mod tests {
             Some(&SourceState::Failed {
                 error: KEY_REFUSED.into()
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_game_list_the_store_works_on_local_games() {
+        let events = collect(new_cache(), full_http(), config(None, None)).await;
+        assert!(matches!(
+            state(&events, "family"),
+            Some(SourceState::Skipped { .. })
+        ));
+        assert!(
+            fields(&events)
+                .iter()
+                .any(|v| v.appid == 620 && v.source == Source::Store)
         );
     }
 

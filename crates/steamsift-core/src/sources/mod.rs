@@ -27,6 +27,10 @@ pub enum SourceError {
     RateLimited,
     #[error("Steam refused the credentials (HTTP {0}); the token or key may be expired or wrong")]
     Unauthorized(u16),
+    #[error(
+        "Steam keeps this profile's game details private, so achievements can't be read. Set \"Game details\" to Public in Steam's privacy settings (steamcommunity.com/my/edit/settings)."
+    )]
+    PrivateProfile,
     #[error("unexpected HTTP status {0}")]
     Status(u16),
     #[error("unexpected response: {0}")]
@@ -39,7 +43,9 @@ impl SourceError {
         match self {
             SourceError::Network(_) | SourceError::RateLimited => true,
             SourceError::Status(s) => *s >= 500,
-            SourceError::Unauthorized(_) | SourceError::Format(_) => false,
+            SourceError::Unauthorized(_) | SourceError::Format(_) | SourceError::PrivateProfile => {
+                false
+            }
         }
     }
 }

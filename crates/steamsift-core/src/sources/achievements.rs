@@ -41,6 +41,9 @@ pub async fn fetch_progress(
     );
     let response = http.get(&url).await?;
     // Apps without stats answer 400 with `success: false`; that is a valid "none".
+    if response.status == 403 && response.body.contains("not public") {
+        return Err(SourceError::PrivateProfile);
+    }
     if response.status == 400 {
         return parse_progress(&response.body);
     }
@@ -130,5 +133,15 @@ mod tests {
         assert_eq!(verify_api_key(&http, "KEY").await, Ok(true));
         let http = FakeHttp::default().route("GetPlayerSummaries", 403, "");
         assert_eq!(verify_api_key(&http, "KEY").await, Ok(false));
+    }
+
+    #[tokio::test]
+    async fn private_game_details_are_named() {
+        let body = r#"{"playerstats":{"error":"Profile is not public","success":false}}"#;
+        let http = FakeHttp::default().route("appid=1", 403, body);
+        assert_eq!(
+            fetch_progress(&http, "KEY", 1, 1).await,
+            Err(SourceError::PrivateProfile)
+        );
     }
 }
