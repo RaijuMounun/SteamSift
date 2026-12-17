@@ -593,6 +593,24 @@ async fn load_achievements<H: Http + 'static>(ctx: Arc<Ctx<H>>, games: Vec<u32>)
         return;
     }
     let steamid = ctx.config.account.steamid64;
+    // The API answers only for games the user owns, not for family-shared ones.
+    let todo = match retry(|| achievements::fetch_owned_appids(&*ctx.http, &key, steamid)).await {
+        Ok(owned) => {
+            let owned: HashSet<u32> = owned.into_iter().collect();
+            todo.into_iter()
+                .filter(|id| owned.contains(id))
+                .collect::<Vec<_>>()
+        }
+        Err(e) => {
+            ctx.status(
+                "achievements",
+                SourceState::Failed {
+                    error: e.to_string(),
+                },
+            );
+            return;
+        }
+    };
     // Private game details fail every request the same way: stop after the first one.
     let private = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let limit = Arc::new(tokio::sync::Semaphore::new(ACHIEVEMENTS_PARALLEL));
@@ -737,6 +755,8 @@ mod tests {
                 200,
                 &FakeHttp::fixture("achievements-620.json"),
             )
+            .route("GetOwnedGames", 200, &FakeHttp::fixture("owned-games.json"))
+            .route("GetPlayerSummaries", 200, "{}")
     }
 
     async fn collect(cache: SharedCache, http: FakeHttp, config: LoadConfig) -> Vec<LoadEvent> {
@@ -940,6 +960,21 @@ mod tests {
                 .iter()
                 .any(|v| v.appid == 620 && v.source == Source::Store)
         );
+    }
+
+    #[tokio::test]
+    async fn achievements_are_asked_only_for_owned_games() {
+        // No local achievement cache; 620 is owned, 220 is family-shared.
+        let mut cfg = config(Some("KEY"), Some(token()));
+        cfg.steam_dir = std::env::temp_dir().join("steamsift-no-steam");
+        let http = full_http();
+        let events = collect(new_cache(), http, cfg).await;
+        let api: Vec<_> = fields(&events)
+            .into_iter()
+            .filter(|v| v.source == Source::AchievementsApi)
+            .map(|v| v.appid)
+            .collect();
+        assert_eq!(api, vec![620]);
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 # Spec 002: M1, read everything
 
-- Status: **approved** (2026-12-11, by the user). **Revision 1** (2026-12-18, family login, §2): waiting for the user.
+- Status: **approved** (2026-12-11, by the user). **Revision 1** (2026-12-18, family login, §2): approved the same day by the user.
 - Milestone: M1 (`docs/milestones.md`)
 - Based on:
   - `docs/research/2026-12-11-m1-data-sources.md` (formats, endpoints, load order);
@@ -110,7 +110,7 @@ Every licence is checked again when the dependency is added.
 ## 7. Verify during M1 (unknowns from the research)
 
 1. Whether the achievements API answers for **family-shared** games with the user's API key. If it doesn't, Completed and To 100% cover only the games that have local `librarycache` data, and M3 is told.
-   - **Found 2026-12-18:** the API needs the profile's **"Game details" to be public**. With them private, Steam answers 403 "Profile is not public" for every game with achievements. SteamSift now stops after the first such answer and tells the user what to change. Family-shared games are still to be checked once the details are public.
+   - **Found 2026-12-18: no.** The API answers only for games the user **owns**. For a family-shared game it answers 403 "Profile is not public", even with every privacy setting public. SteamSift now asks `IPlayerService/GetOwnedGames` first and calls the achievements API only for owned games. Family-shared games get achievement data only from the local `librarycache`. **M3 must know:** Completed and To 100% can't be fully automatic for family-shared games without local data.
 2. What the family token page returns, and how long the token lasts.
    - **Found 2026-12-18:** the page no longer gives a token (see §2, revision 1). The old token lasted about 24 hours.
 3. Whether `GetItems` keeps working without a key at about 10 batches per launch.

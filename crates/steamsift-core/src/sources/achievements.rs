@@ -6,6 +6,7 @@ use crate::steam::local::AchievementProgress;
 use serde::Deserialize;
 
 const GET_PLAYER_SUMMARIES: &str = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/";
+const GET_OWNED_GAMES: &str = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/";
 const GET_PLAYER_ACHIEVEMENTS: &str =
     "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/";
 
@@ -20,6 +21,42 @@ pub async fn verify_api_key(http: &impl Http, api_key: &str) -> Result<bool, Sou
         Err(SourceError::Unauthorized(_)) => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+/// The apps the user owns. The achievements API answers only for these: for a family-shared
+/// game it answers 403 "Profile is not public", whatever the privacy settings (checked live
+/// 2026-12-18). An answer without a game list means the game details are private.
+pub async fn fetch_owned_appids(
+    http: &impl Http,
+    api_key: &str,
+    steamid64: u64,
+) -> Result<Vec<u32>, SourceError> {
+    #[derive(Deserialize)]
+    struct Root {
+        response: Response,
+    }
+    #[derive(Deserialize)]
+    struct Response {
+        games: Option<Vec<Game>>,
+    }
+    #[derive(Deserialize)]
+    struct Game {
+        appid: u32,
+    }
+    let steamid = steamid64.to_string();
+    let url = url_with(
+        GET_OWNED_GAMES,
+        &[
+            ("key", api_key),
+            ("steamid", &steamid),
+            ("include_played_free_games", "1"),
+        ],
+    );
+    let root: Root = serde_json::from_str(&check_status(http.get(&url).await?)?)?;
+    root.response
+        .games
+        .map(|games| games.into_iter().map(|g| g.appid).collect())
+        .ok_or(SourceError::PrivateProfile)
 }
 
 /// Progress for one app. `Ok(None)`: the app has no achievements.
@@ -141,6 +178,21 @@ mod tests {
         let http = FakeHttp::default().route("appid=1", 403, body);
         assert_eq!(
             fetch_progress(&http, "KEY", 1, 1).await,
+            Err(SourceError::PrivateProfile)
+        );
+    }
+
+    #[tokio::test]
+    async fn lists_owned_games_or_names_private_details() {
+        let http =
+            FakeHttp::default().route("GetOwnedGames", 200, &FakeHttp::fixture("owned-games.json"));
+        assert_eq!(
+            fetch_owned_appids(&http, "KEY", 1).await,
+            Ok(vec![620, 440])
+        );
+        let http = FakeHttp::default().route("GetOwnedGames", 200, r#"{"response":{}}"#);
+        assert_eq!(
+            fetch_owned_appids(&http, "KEY", 1).await,
             Err(SourceError::PrivateProfile)
         );
     }

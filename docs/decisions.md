@@ -2,7 +2,7 @@
 
 Project decisions, newest first. Read this first in every new conversation and after every context compaction. Add an entry whenever something is decided; don't rewrite old entries, supersede them.
 
-## Where things stand (updated 2026-12-11)
+## Where things stand (updated 2026-12-18)
 
 - **Phase:** pre-production. `docs/vision.md` v0.3 approved, no open vision questions. ADR 0001 (Tauri 2) accepted.
 - **Research:** feasibility and competitors done, `docs/research/2026-12-07-feasibility-and-competitors.md`.
@@ -12,7 +12,14 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **M0:** implemented 2026-12-09 (skeleton, fixtures, cloud-storage parser, CI). Done when CI is green on GitHub.
 - **M0 done:** CI green on GitHub (2026-12-09).
 - **M1:** spec 002 approved 2026-12-11 and implemented the same day: appinfo/text-VDF/local readers, network sources, per-field SQLite cache, loading pipeline, Credential Manager, debug table. Checks pass locally. Real-data try without credentials: local data for the whole library in about 0.3 s, a second launch shows everything from the cache in about 20 ms.
-- **Next:** the user pastes a Web API key and the family token into the debug view; then answer spec 002 §7 (achievements API for family-shared games, token lifetime, GetItems without a key) and close M1.
+- **M1 blocker:** Steam stopped giving the family token to web pages (December 2026). Spec 002 revision 1 (in-app Steam login) approved 2026-12-18.
+- **Next:** spike for the in-app login (WebView2 login, reading the window's `steamLoginSecure` cookie, hidden renewal), then implement it and close M1.
+
+## 2026-12-18: Family list through an in-app Steam login (spec 002 revision 1, approved by the user)
+- **Why:** the token page (`pointssummary/ajaxgetasyncconfig`) no longer returns the token, and no store page source holds it. The two options were an in-app login window and asking the user to copy the `steamLoginSecure` cookie by hand. The user chose the login window: Steam's own page takes the password, the session renews itself, and the user never handles a session secret. The cookie paste would mean copying a full store session by hand, about once a day.
+- **The Web API key stays** in Credential Manager. It is checked on save and before each achievements run.
+- **Achievements API covers owned games only** (spec 002 §7.1). For family-shared games Steam answers 403 "Profile is not public" whatever the privacy settings. The loader asks `GetOwnedGames` first. M3 must plan for family-shared games that have no local achievement data.
+- **Without a family list,** store data and achievements run on the games appinfo knows locally (564 for the user), so the app is still useful before login.
 
 ## 2026-12-11: M1 implementation choices (Claude, within spec 002)
 - **The appinfo fixture lives at `tests/fixtures/steam/appcache/appinfo.vdf`**, mirroring Steam's layout, so the loader runs on the fixture folder as if it were a Steam install.
