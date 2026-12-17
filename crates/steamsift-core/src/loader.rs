@@ -245,8 +245,8 @@ async fn load_local<H>(ctx: Arc<Ctx<H>>) {
     let mut errors = Vec::new();
 
     match read_appinfo(&config.steam_dir.join("appcache/appinfo.vdf")) {
-        Ok(records) => {
-            for meta in records.iter().map(app_meta) {
+        Ok(info) => {
+            for meta in info.records.iter().map(app_meta) {
                 if meta.app_type.as_deref() != Some("game") {
                     continue;
                 }
