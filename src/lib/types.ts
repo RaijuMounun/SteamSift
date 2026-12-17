@@ -46,9 +46,8 @@ export interface SetupStatus {
   steam_dir: string | null;
   account: { steamid64: string; persona_name: string } | null;
   has_api_key: boolean;
-  has_family_token: boolean;
-  family_token_expires_at: number | null;
-  token_page: string;
+  steam_login: boolean;
+  steam_login_expires_at: number | null;
   api_key_page: string;
   problems: string[];
 }

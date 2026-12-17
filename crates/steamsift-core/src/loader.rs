@@ -340,7 +340,7 @@ async fn load_family<H: Http>(ctx: &Ctx<H>) -> Vec<u32> {
         ctx.status(
             "family",
             SourceState::Skipped {
-                reason: "no family token".into(),
+                reason: "not logged in to Steam".into(),
             },
         );
         return cached();
@@ -349,7 +349,7 @@ async fn load_family<H: Http>(ctx: &Ctx<H>) -> Vec<u32> {
         ctx.status(
             "family",
             SourceState::Skipped {
-                reason: "family token expired: refresh it".into(),
+                reason: "Steam session expired: log in again".into(),
             },
         );
         return cached();
@@ -701,7 +701,7 @@ where
 mod tests {
     use super::*;
     use crate::sources::fake::FakeHttp;
-    use crate::sources::family::parse_token_paste;
+    use crate::sources::family::parse_token;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -712,7 +712,7 @@ mod tests {
     fn token() -> FamilyToken {
         use base64::Engine;
         let b = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        parse_token_paste(&format!(
+        parse_token(&format!(
             "{}.{}.sig",
             b.encode(r#"{"alg":"none"}"#),
             b.encode("{}")

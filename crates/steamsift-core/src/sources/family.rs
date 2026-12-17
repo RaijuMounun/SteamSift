@@ -1,6 +1,5 @@
-//! The family library through `IFamilyGroupsService` (spec 002). Needs the store
-//! `webapi_token`, which the user pastes from the token page; a Web API key does not work.
-//! See `docs/research/2026-12-07-spike-write-path-and-family.md`.
+//! The family library through `IFamilyGroupsService` (spec 002). Needs a store access token,
+//! which comes from the in-app Steam login (spec 002 revision 1); a Web API key does not work.
 
 use super::{Http, SourceError, check_status, url_with};
 use base64::Engine;
@@ -9,8 +8,33 @@ use serde::Deserialize;
 const GET_GROUP: &str =
     "https://api.steampowered.com/IFamilyGroupsService/GetFamilyGroupForUser/v1/";
 const GET_APPS: &str = "https://api.steampowered.com/IFamilyGroupsService/GetSharedLibraryApps/v1/";
-/// The page the user opens, while logged in, to copy the token JSON.
-pub const TOKEN_PAGE: &str = "https://store.steampowered.com/pointssummary/ajaxgetasyncconfig";
+/// Where the login window starts; after login Steam goes on to the family page.
+pub const LOGIN_URL: &str =
+    "https://store.steampowered.com/login/?redir=account%2Ffamilymanagement";
+/// A store page whose loading renews an expired session (Steam's own site does the renewal).
+pub const RENEW_URL: &str = "https://store.steampowered.com/account/familymanagement";
+/// The site whose session cookie holds the access token.
+pub const STORE_URL: &str = "https://store.steampowered.com/";
+/// The store session cookie: `<steamid64>||<access token>`, URL-encoded.
+pub const SESSION_COOKIE: &str = "steamLoginSecure";
+
+/// Whether the login window may open `url`: Steam's own sites only, over HTTPS.
+pub fn is_steam_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#', ':']).next().unwrap_or("");
+    ["steampowered.com", "steamcommunity.com"]
+        .iter()
+        .any(|site| host == *site || host.ends_with(&format!(".{site}")))
+}
+
+/// The access token inside a `steamLoginSecure` cookie value.
+pub fn token_from_session_cookie(value: &str) -> Option<FamilyToken> {
+    let decoded = value.replace("%7C", "|").replace("%7c", "|");
+    let (_, token) = decoded.split_once("||")?;
+    parse_token(token).ok()
+}
 
 /// A family access token.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,15 +54,14 @@ impl FamilyToken {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TokenError {
-    #[error("this doesn't look like the token page's text; copy the whole page and paste it")]
+    #[error("no Steam access token found")]
     NotAToken,
-    #[error("the token page says you are not logged in to the Steam store in that browser")]
+    #[error("Steam says this session is not logged in")]
     NotLoggedIn,
 }
 
-/// Reads what the user pasted: the token page's JSON (`{"success":1,"data":{"webapi_token":..}}`),
-/// the bare token, or any text that contains the token (a page's source, for example).
-pub fn parse_token_paste(text: &str) -> Result<FamilyToken, TokenError> {
+/// Reads a token from text that contains it: the bare JWT, or JSON or HTML around it.
+pub fn parse_token(text: &str) -> Result<FamilyToken, TokenError> {
     let text = text.trim();
     if let Ok(json) = serde_json::from_str::<serde_json::Value>(text)
         && let Some(t) = json.pointer("/data/webapi_token").and_then(|t| t.as_str())
@@ -203,27 +226,57 @@ mod tests {
     fn reads_the_token_page_json_and_claims() {
         let token = jwt(r#"{"sub":"76561197972611407","exp":1800000000}"#);
         let paste = format!(r#"  {{"success":1,"data":{{"webapi_token":"{token}"}}}} "#);
-        let parsed = parse_token_paste(&paste).unwrap();
+        let parsed = parse_token(&paste).unwrap();
         assert_eq!(parsed.token, token);
         assert_eq!(parsed.expires_at, Some(1_800_000_000));
         assert_eq!(parsed.steamid64, Some(76_561_197_972_611_407));
         assert!(!parsed.is_expired(1_700_000_000));
         assert!(parsed.is_expired(1_800_000_000));
         // A bare token works too.
-        assert_eq!(parse_token_paste(&token).unwrap().token, token);
+        assert_eq!(parse_token(&token).unwrap().token, token);
         // So does a page source that contains it.
         let html = format!(r#"<div data-loyalty_webapi_token="&quot;{token}&quot;"></div>"#);
-        assert_eq!(parse_token_paste(&html).unwrap().token, token);
+        assert_eq!(parse_token(&html).unwrap().token, token);
+    }
+
+    #[test]
+    fn reads_the_session_cookie() {
+        let token = jwt(r#"{"sub":"76561197972611407","exp":1800000000}"#);
+        let cookie = format!("76561197972611407%7C%7C{token}");
+        let parsed = token_from_session_cookie(&cookie).unwrap();
+        assert_eq!(parsed.token, token);
+        assert_eq!(parsed.steamid64, Some(76_561_197_972_611_407));
+        assert_eq!(token_from_session_cookie("deleted"), None);
+    }
+
+    #[test]
+    fn only_steam_sites_are_allowed() {
+        for ok in [
+            "https://store.steampowered.com/login/",
+            "https://login.steampowered.com/jwt/refresh?x=1",
+            "https://steamcommunity.com/",
+            "https://help.steampowered.com:443/",
+        ] {
+            assert!(is_steam_url(ok), "{ok}");
+        }
+        for bad in [
+            "http://store.steampowered.com/",
+            "https://steampowered.com.evil.example/",
+            "https://evilsteampowered.com/",
+            "https://example.com/?u=https://store.steampowered.com",
+        ] {
+            assert!(!is_steam_url(bad), "{bad}");
+        }
     }
 
     #[test]
     fn rejects_bad_pastes() {
-        assert_eq!(parse_token_paste("hello"), Err(TokenError::NotAToken));
+        assert_eq!(parse_token("hello"), Err(TokenError::NotAToken));
         assert_eq!(
-            parse_token_paste(r#"{"success":1,"data":{"webapi_token":""}}"#),
+            parse_token(r#"{"success":1,"data":{"webapi_token":""}}"#),
             Err(TokenError::NotLoggedIn)
         );
-        assert_eq!(parse_token_paste(r#"{"a":1}"#), Err(TokenError::NotAToken));
+        assert_eq!(parse_token(r#"{"a":1}"#), Err(TokenError::NotAToken));
     }
 
     #[tokio::test]
@@ -239,7 +292,7 @@ mod tests {
                 200,
                 &FakeHttp::fixture("family-shared-apps.json"),
             );
-        let token = parse_token_paste(&jwt("{}")).unwrap();
+        let token = parse_token(&jwt("{}")).unwrap();
         let group = fetch_family_group(&http, &token).await.unwrap().unwrap();
         assert_eq!(group, "9876543210");
         let apps = fetch_shared_apps(&http, &token, &group, 76_561_197_972_611_407)
@@ -255,7 +308,7 @@ mod tests {
     #[tokio::test]
     async fn an_expired_token_is_unauthorized() {
         let http = FakeHttp::default().route("GetFamilyGroupForUser", 401, "");
-        let token = parse_token_paste(&jwt("{}")).unwrap();
+        let token = parse_token(&jwt("{}")).unwrap();
         assert_eq!(
             fetch_family_group(&http, &token).await,
             Err(SourceError::Unauthorized(401))

@@ -1,5 +1,5 @@
-//! The Web API key and the family token, kept in Windows Credential Manager (spec 002,
-//! section 2), never in the cache or in plain files.
+//! The Web API key, kept in Windows Credential Manager (spec 002, section 2), never in the
+//! cache or in plain files.
 
 const SERVICE: &str = "SteamSift";
 
@@ -7,14 +7,12 @@ const SERVICE: &str = "SteamSift";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Secret {
     ApiKey,
-    FamilyToken,
 }
 
 impl Secret {
     fn entry_name(self) -> &'static str {
         match self {
             Secret::ApiKey => "steam-web-api-key",
-            Secret::FamilyToken => "steam-family-token",
         }
     }
 }

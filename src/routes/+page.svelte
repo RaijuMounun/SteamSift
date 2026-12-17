@@ -1,6 +1,7 @@
 <script lang="ts">
   // M1 debug view (spec 002): proves that every field arrives on its own. Not the real UI (M2).
   import { Channel, invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import * as fmt from "$lib/format";
   import { Library } from "$lib/library.svelte";
@@ -9,7 +10,6 @@
   const library = new Library();
   let setup = $state<SetupStatus | null>(null);
   let apiKey = $state("");
-  let tokenPaste = $state("");
   let message = $state("");
   let loading = $state(false);
 
@@ -44,13 +44,19 @@
     }
   }
 
-  async function saveToken() {
+  async function login() {
     try {
-      await invoke("save_family_token", { paste: tokenPaste });
-      tokenPaste = "";
-      message = "Aile token'ı kaydedildi.";
+      await invoke("open_steam_login");
+    } catch (e) {
+      message = String(e);
+    }
+  }
+
+  async function logout() {
+    try {
+      await invoke("steam_logout");
+      message = "Steam oturumu kapatıldı.";
       await refreshSetup();
-      void load();
     } catch (e) {
       message = String(e);
     }
@@ -58,11 +64,13 @@
 
   onMount(() => {
     void refreshSetup().then(load);
+    // The login window reports a finished login; then the family list can load.
+    const unlisten = listen("steam-login", () => {
+      message = "Steam'e giriş yapıldı.";
+      void refreshSetup().then(load);
+    });
+    return () => void unlisten.then((stop) => stop());
   });
-
-  const tokenExpired = $derived(
-    setup?.family_token_expires_at != null && setup.family_token_expires_at * 1000 < Date.now(),
-  );
 </script>
 
 <main>
@@ -80,24 +88,15 @@
       <p>
         Hesap: <strong>{setup.account?.persona_name ?? "—"}</strong>
         · API anahtarı: {setup.has_api_key ? "var" : "yok"}
-        · Aile token'ı:
-        {#if !setup.has_family_token}yok{:else if tokenExpired}<span class="warn">süresi doldu, yenile</span>{:else}var
-          ({fmt.date(setup.family_token_expires_at)} tarihine kadar){/if}
+        · Steam girişi:
+        {#if setup.steam_login}var <button onclick={logout}>Çıkış yap</button>{:else}yok
+          <button onclick={login}>Steam'e giriş yap</button>{/if}
       </p>
       {#if !setup.has_api_key}
         <label>
           Web API anahtarı (<code>{setup.api_key_page}</code>)
           <input bind:value={apiKey} placeholder="32 karakter" />
           <button onclick={saveKey}>Kaydet</button>
-        </label>
-      {/if}
-      {#if !setup.has_family_token || tokenExpired}
-        <label>
-          Aile token'ı: tarayıcıda Steam mağazasına giriş yapmışken <code>{setup.token_page}</code> adresini aç,
-          sayfadaki metnin tamamını kopyala (Ctrl+A, Ctrl+C) ve buraya yapıştır. Olmazsa
-          <code>store.steampowered.com</code> sayfasında Ctrl+U ile kaynağı aç ve hepsini yapıştır.
-          <textarea bind:value={tokenPaste} rows="2"></textarea>
-          <button onclick={saveToken}>Kaydet</button>
         </label>
       {/if}
       {#if message}<p class="message">{message}</p>{/if}
@@ -169,8 +168,7 @@
     display: block;
     margin: 6px 0;
   }
-  .setup input,
-  .setup textarea {
+  .setup input {
     width: 100%;
     box-sizing: border-box;
   }

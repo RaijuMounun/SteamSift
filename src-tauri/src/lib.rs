@@ -1,10 +1,19 @@
-//! Thin Tauri shell: typed commands and the window. No logic here (spec 001); everything is in
-//! `steamsift_core::app`.
+//! Thin Tauri shell: typed commands, the windows, and the Steam login window. No logic here
+//! (spec 001); everything else is in `steamsift_core::app`.
 
+use std::time::Duration;
 use steamsift_core::app::{self, SetupStatus};
 use steamsift_core::loader::LoadEvent;
-use tauri::Manager;
+use steamsift_core::sources::family::{self, FamilyToken};
 use tauri::ipc::Channel;
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+
+const LOGIN_WINDOW: &str = "steam-login";
+const RENEW_WINDOW: &str = "steam-renew";
+/// Sent to the main window when the user finished logging in.
+const LOGIN_EVENT: &str = "steam-login";
+const RENEW_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -12,8 +21,9 @@ fn app_version() -> &'static str {
 }
 
 #[tauri::command]
-fn setup_status() -> SetupStatus {
-    app::setup_status()
+async fn setup_status(app: AppHandle) -> SetupStatus {
+    let token = session_token(&app).await;
+    app::setup_status(token.as_ref())
 }
 
 #[tauri::command]
@@ -21,15 +31,47 @@ async fn save_api_key(key: String) -> Result<(), String> {
     app::save_api_key(&key).await
 }
 
+/// Opens Steam's own login page in a separate window that can only show Steam's sites and has
+/// no access to SteamSift's commands (spec 002 revision 1).
 #[tauri::command]
-fn save_family_token(paste: String) -> Result<Option<i64>, String> {
-    app::save_family_token(&paste)
+async fn open_steam_login(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let url = Url::parse(family::LOGIN_URL).map_err(|e| e.to_string())?;
+    WebviewWindowBuilder::new(&app, LOGIN_WINDOW, WebviewUrl::External(url))
+        .title("Steam'e giriş")
+        .inner_size(560.0, 760.0)
+        .on_navigation(|url| family::is_steam_url(url.as_str()))
+        .on_page_load(|webview, payload| {
+            // Steam goes on to the family page after a successful login.
+            if payload.event() == PageLoadEvent::Finished
+                && payload
+                    .url()
+                    .path()
+                    .starts_with("/account/familymanagement")
+            {
+                let _ = webview.app_handle().emit(LOGIN_EVENT, ());
+                let _ = webview.close();
+            }
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Forgets the Steam session: clears the saved browser data of SteamSift's windows.
+#[tauri::command]
+async fn steam_logout(app: AppHandle) -> Result<(), String> {
+    let main = app.get_webview_window("main").ok_or("no main window")?;
+    main.clear_all_browsing_data().map_err(|e| e.to_string())
 }
 
 /// Starts a load; events stream to `on_event` until `finished`.
 #[tauri::command]
-async fn start_load(handle: tauri::AppHandle, on_event: Channel<LoadEvent>) -> Result<(), String> {
-    let data_dir = handle.path().app_data_dir().map_err(|e| e.to_string())?;
+async fn start_load(app: AppHandle, on_event: Channel<LoadEvent>) -> Result<(), String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let token = family_token(&app).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let forward = tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
@@ -38,9 +80,61 @@ async fn start_load(handle: tauri::AppHandle, on_event: Channel<LoadEvent>) -> R
             }
         }
     });
-    let result = app::load(data_dir, tx).await;
+    let result = app::load(data_dir, token, tx).await;
     let _ = forward.await;
     result
+}
+
+/// The access token in the login session's cookie, if logged in. All SteamSift windows share
+/// one browser profile, so the main window can read it. Reading cookies on the main thread
+/// deadlocks on Windows, so it runs on a blocking thread.
+async fn session_token(app: &AppHandle) -> Option<FamilyToken> {
+    let main = app.get_webview_window("main")?;
+    let url = Url::parse(family::STORE_URL).ok()?;
+    let cookies = tauri::async_runtime::spawn_blocking(move || main.cookies_for_url(url))
+        .await
+        .ok()?
+        .ok()?;
+    cookies
+        .iter()
+        .find(|c| c.name() == family::SESSION_COOKIE)
+        .and_then(|c| family::token_from_session_cookie(c.value()))
+}
+
+/// A usable token: the session's own, or a renewed one when it has expired. Renewal loads a
+/// Steam page in a hidden window; Steam's site renews the session itself.
+async fn family_token(app: &AppHandle) -> Option<FamilyToken> {
+    let token = session_token(app).await?;
+    if app::token_is_fresh(&token) {
+        return Some(token);
+    }
+    if let Err(e) = renew_session(app).await {
+        eprintln!("Steam session renewal failed: {e}");
+    }
+    // Return whatever there is; an expired token is reported by the loader.
+    session_token(app).await.or(Some(token))
+}
+
+async fn renew_session(app: &AppHandle) -> Result<(), String> {
+    let url = Url::parse(family::RENEW_URL).map_err(|e| e.to_string())?;
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+    let window = WebviewWindowBuilder::new(app, RENEW_WINDOW, WebviewUrl::External(url))
+        .visible(false)
+        .on_navigation(|url| family::is_steam_url(url.as_str()))
+        .on_page_load(move |_, payload| {
+            if payload.event() == PageLoadEvent::Finished
+                && payload.url().host_str() == Some("store.steampowered.com")
+            {
+                let _ = done_tx.send(());
+            }
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    let finished = tokio::time::timeout(RENEW_TIMEOUT, done_rx.recv()).await;
+    let _ = window.close();
+    finished
+        .map(|_| ())
+        .map_err(|_| "Steam did not answer in time".to_owned())
 }
 
 /// Starts the desktop app.
@@ -54,7 +148,8 @@ pub fn run() {
             app_version,
             setup_status,
             save_api_key,
-            save_family_token,
+            open_steam_login,
+            steam_logout,
             start_load
         ])
         .run(tauri::generate_context!())

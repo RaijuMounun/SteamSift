@@ -4,7 +4,7 @@
 use crate::cache::Cache;
 use crate::loader::{self, LoadConfig, LoadEvent};
 use crate::secrets::{self, Secret};
-use crate::sources::family::{self, FamilyToken, parse_token_paste};
+use crate::sources::family::FamilyToken;
 use crate::sources::{ReqwestHttp, achievements};
 use crate::steam::local::{Account, find_steam_dir, read_accounts};
 use serde::Serialize;
@@ -28,9 +28,10 @@ pub struct SetupStatus {
     pub steam_dir: Option<String>,
     pub account: Option<AccountInfo>,
     pub has_api_key: bool,
-    pub has_family_token: bool,
-    pub family_token_expires_at: Option<i64>,
-    pub token_page: &'static str,
+    /// Logged in to Steam in the login window.
+    pub steam_login: bool,
+    /// When the current access token expires; Steam renews it on the next load.
+    pub steam_login_expires_at: Option<i64>,
     pub api_key_page: &'static str,
     /// Problems to show, e.g. "Steam not found".
     pub problems: Vec<String>,
@@ -48,14 +49,8 @@ fn current_account(steam_dir: &Path) -> Result<Option<Account>, String> {
         .map_err(|e| e.to_string())
 }
 
-fn stored_token() -> Option<FamilyToken> {
-    secrets::load(Secret::FamilyToken)
-        .ok()
-        .flatten()
-        .and_then(|t| parse_token_paste(&t).ok())
-}
-
-pub fn setup_status() -> SetupStatus {
+/// `family_token`: the access token from the login window's session, if any.
+pub fn setup_status(family_token: Option<&FamilyToken>) -> SetupStatus {
     let mut problems = Vec::new();
     let steam_dir = find_steam_dir();
     let account = match &steam_dir {
@@ -75,7 +70,6 @@ pub fn setup_status() -> SetupStatus {
             }
         },
     };
-    let token = stored_token();
     let has_api_key = match secrets::load(Secret::ApiKey) {
         Ok(key) => key.is_some(),
         Err(e) => {
@@ -90,9 +84,8 @@ pub fn setup_status() -> SetupStatus {
             persona_name: a.persona_name,
         }),
         has_api_key,
-        has_family_token: token.is_some(),
-        family_token_expires_at: token.and_then(|t| t.expires_at),
-        token_page: family::TOKEN_PAGE,
+        steam_login: family_token.is_some(),
+        steam_login_expires_at: family_token.and_then(|t| t.expires_at),
         api_key_page: API_KEY_PAGE,
         problems,
     }
@@ -112,21 +105,15 @@ pub async fn save_api_key(key: &str) -> Result<(), String> {
     secrets::save(Secret::ApiKey, key).map_err(|e| e.to_string())
 }
 
-/// Saves a pasted token and returns its expiry time.
-pub fn save_family_token(paste: &str) -> Result<Option<i64>, String> {
-    let token = parse_token_paste(paste).map_err(|e| e.to_string())?;
-    if token.is_expired(now()) {
-        return Err(
-            "This token has already expired. Open the page again and copy a fresh one.".into(),
-        );
-    }
-    secrets::save(Secret::FamilyToken, &token.token).map_err(|e| e.to_string())?;
-    Ok(token.expires_at)
+/// Whether a token is still good for a few minutes; if not, the caller renews the session.
+pub fn token_is_fresh(token: &FamilyToken) -> bool {
+    !token.is_expired(now() + 5 * 60)
 }
 
 /// Runs one load, sending events until `Finished`. `data_dir` holds the cache.
 pub async fn load(
     data_dir: PathBuf,
+    family_token: Option<FamilyToken>,
     events: mpsc::UnboundedSender<LoadEvent>,
 ) -> Result<(), String> {
     let steam_dir = find_steam_dir().ok_or("Steam was not found on this computer.")?;
@@ -139,7 +126,7 @@ pub async fn load(
         steam_dir,
         account,
         api_key: secrets::load(Secret::ApiKey).ok().flatten(),
-        family_token: stored_token(),
+        family_token,
         country: COUNTRY.to_owned(),
         now: now(),
     };
