@@ -1052,6 +1052,82 @@ mod tests {
         assert!(local < family);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn retry_retries_only_transient_errors_and_gives_up() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let calls = AtomicU32::new(0);
+        let always_limited = retry(|| async {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Err::<(), _>(SourceError::RateLimited)
+        })
+        .await;
+        assert_eq!(always_limited, Err(SourceError::RateLimited));
+        assert_eq!(calls.swap(0, Ordering::Relaxed), 1 + RETRIES);
+
+        let recovers = retry(|| async {
+            let n = calls.fetch_add(1, Ordering::Relaxed);
+            if n < 2 {
+                Err(SourceError::Status(503))
+            } else {
+                Ok(n)
+            }
+        })
+        .await;
+        assert_eq!(recovers, Ok(2));
+        calls.store(0, Ordering::Relaxed);
+
+        let refused = retry(|| async {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Err::<(), _>(SourceError::Unauthorized(403))
+        })
+        .await;
+        assert_eq!(refused, Err(SourceError::Unauthorized(403)));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn stale_store_data_is_fetched_again() {
+        let cache = new_cache();
+        {
+            let mut c = lock(&cache);
+            c.mark_seen(&[620], NOW - 100).unwrap();
+            c.put(&[FieldValue {
+                appid: 620,
+                field: Field::ReviewCount,
+                value: json!(5),
+                source: Source::Store,
+                fetched_at: NOW - STORE_TTL - 1,
+            }])
+            .unwrap();
+        }
+        let events = collect(cache, full_http(), config(None, None)).await;
+        assert!(
+            fields(&events)
+                .iter()
+                .any(|v| v.appid == 620 && v.field == Field::ReviewCount && v.fetched_at == NOW)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn apps_the_store_does_not_know_are_not_asked_again() {
+        let cache = new_cache();
+        lock(&cache).mark_seen(&[999], NOW - 100).unwrap();
+        let first = collect(Arc::clone(&cache), full_http(), config(None, None)).await;
+        assert!(
+            fields(&first)
+                .iter()
+                .any(|v| v.appid == 999 && v.field == Field::ReviewCount && v.value.is_null())
+        );
+        // A second load with no store route would fail if it asked again.
+        let no_store =
+            FakeHttp::default().route("GetTagList", 200, &FakeHttp::fixture("store-taglist.json"));
+        let second = collect(cache, no_store, config(None, None)).await;
+        assert_eq!(
+            state(&second, "store"),
+            Some(&SourceState::Done { updated: 0 })
+        );
+    }
+
     #[tokio::test]
     async fn an_expired_token_is_reported_not_used() {
         let mut expired = token();
