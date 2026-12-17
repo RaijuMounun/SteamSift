@@ -1,6 +1,6 @@
 # Spec 002: M1, read everything
 
-- Status: **approved** (2026-12-11, by the user)
+- Status: **approved** (2026-12-11, by the user). **Revision 1** (2026-12-18, family login, §2): waiting for the user.
 - Milestone: M1 (`docs/milestones.md`)
 - Based on:
   - `docs/research/2026-12-11-m1-data-sources.md` (formats, endpoints, load order);
@@ -35,11 +35,22 @@ Local sources are read on every launch and need no network. Network sources fill
 - **Steam folder:** read from the registry (`HKCU\Software\Valve\Steam\SteamPath`). It can be changed in settings.
 - **Account:** the most recently logged-in user from `config/loginusers.vdf`. If there are several, the user picks one.
 - **Web API key** (only for tier-3 achievements): the user creates it at steamcommunity.com/dev/apikey and pastes it once.
-- **Family access token:** the user opens the token page in their browser while logged in, copies the JSON and pastes it into SteamSift.
-  - SteamSift reads `webapi_token` from the pasted JSON and shows when the token expires.
-  - When it expires, the family list is served from the cache, and the user sees a small "token expired: refresh" notice. Nothing else stops working.
-  - SteamSift never asks for a password and never reads or stores browser cookies.
-- **Storage:** the key and the token are kept in Windows Credential Manager (the `keyring` crate), not in the SQLite file or in plain files.
+- **Family library: in-app Steam login** (revision 1, 2026-12-18).
+  - **Why it changed:** in December 2026 Steam stopped giving the family token to web pages. The token page now opens an unrelated page, and no store page source contains the token. Other tools broke the same week (Achievement-Watcher-Next issue 260, quickcoop issue 38).
+  - **How it works:**
+    - A **"Log in to Steam"** button opens a separate SteamSift window showing Steam's own login page (`store.steampowered.com/login`). The user logs in there, with Steam Guard or the QR code. The password goes to Steam only; SteamSift never sees it.
+    - That window can only open Steam's own sites; any other address is blocked. It gets no access to SteamSift's commands.
+    - After login, SteamSift reads the store session's access token from that window's own `steamLoginSecure` cookie and uses it for the family API. A live test by another project (2026-12-09) shows this works.
+    - The token is short-lived (about a day). When it expires, SteamSift loads a Steam page in that window without showing it, and Steam's own site renews the session. Then SteamSift reads the new token.
+    - If Steam asks for a new login (the long-lived session expires after months), the user sees "log in to Steam again". Until then the family list comes from the cache, and nothing else stops working.
+    - **"Log out"** clears that window's saved session.
+  - **What is stored:** the session lives in that window's own browser data, inside SteamSift's data folder, the same as a logged-in browser. SteamSift does not copy the token anywhere else.
+  - **Never:** SteamSift never asks for or sees the password, and never reads the user's own browser (Chrome, Edge and so on), its cookies or its files.
+  - **Before code: a spike** checks three things. If one fails, this section comes back to the user.
+    1. Steam login works in that window (WebView2), Steam Guard included.
+    2. Tauri can read that window's HttpOnly `steamLoginSecure` cookie.
+    3. The hidden renewal really gives a new token.
+- **Storage:** the Web API key is kept in Windows Credential Manager (the `keyring` crate), not in the SQLite file or in plain files.
 
 ## 3. Cache and data model
 
@@ -99,8 +110,11 @@ Every licence is checked again when the dependency is added.
 ## 7. Verify during M1 (unknowns from the research)
 
 1. Whether the achievements API answers for **family-shared** games with the user's API key. If it doesn't, Completed and To 100% cover only the games that have local `librarycache` data, and M3 is told.
+   - **Found 2026-12-18:** the API needs the profile's **"Game details" to be public**. With them private, Steam answers 403 "Profile is not public" for every game with achievements. SteamSift now stops after the first such answer and tells the user what to change. Family-shared games are still to be checked once the details are public.
 2. What the family token page returns, and how long the token lasts.
+   - **Found 2026-12-18:** the page no longer gives a token (see §2, revision 1). The old token lasted about 24 hours.
 3. Whether `GetItems` keeps working without a key at about 10 batches per launch.
+   - **Found 2026-12-18:** yes. 564 local games were filled in about 1.3 s, with no key and no errors.
 
 ## 8. Done when
 
