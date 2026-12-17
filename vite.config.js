@@ -34,6 +34,6 @@ export default defineConfig(async () => ({
     host: host || "127.0.0.1",
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     // 3. don't watch the Rust side
-    watch: { ignored: ["**/src-tauri/**"] },
+    watch: { ignored: ["**/src-tauri/**", "**/target/**", "**/crates/**"] },
   },
 }));
