@@ -10,7 +10,8 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 const LOGIN_WINDOW: &str = "steam-login";
-const RENEW_WINDOW: &str = "steam-renew";
+/// Each renewal window gets its own label: a closing one may still hold the previous label.
+static RENEW_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// Sent to the main window when the user finished logging in.
 const LOGIN_EVENT: &str = "steam-login";
 const RENEW_TIMEOUT: Duration = Duration::from_secs(20);
@@ -133,7 +134,9 @@ async fn renew_session(app: &AppHandle) -> Result<FamilyToken, String> {
         return Ok(token);
     }
     let url = Url::parse(family::RENEW_URL).map_err(|e| e.to_string())?;
-    let window = WebviewWindowBuilder::new(app, RENEW_WINDOW, WebviewUrl::External(url))
+    let n = RENEW_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let label = format!("steam-renew-{n}");
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .visible(false)
         .on_navigation(|url| family::is_steam_url(url.as_str()))
         .build()

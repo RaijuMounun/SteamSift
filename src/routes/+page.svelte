@@ -38,6 +38,8 @@
     } finally {
       loading = false;
     }
+    // A load may have renewed the Steam session; show its current state.
+    await refreshSetup();
     if (reloadRequested) {
       reloadRequested = false;
       void load();
@@ -85,6 +87,11 @@
     }
   }
 
+  // The session renews itself on each load; still expired after a load means log in again.
+  const loginExpired = $derived(
+    setup?.steam_login_expires_at != null && setup.steam_login_expires_at * 1000 < Date.now(),
+  );
+
   const keyRefused = $derived(
     library.sources.achievements?.state === "failed" && library.sources.achievements.error.includes("Web API key"),
   );
@@ -118,7 +125,9 @@
         {#if setup.has_api_key}var <button onclick={() => (changingKey = !changingKey)}>Değiştir</button>
           <button onclick={forgetKey}>Sil</button>{:else}yok{/if}
         · Steam girişi:
-        {#if setup.steam_login}var <button onclick={logout}>Çıkış yap</button>{:else}yok
+        {#if setup.steam_login && !loginExpired}var <button onclick={logout}>Çıkış yap</button>{:else}{setup.steam_login
+            ? "süresi doldu"
+            : "yok"}
           <button onclick={login}>Steam'e giriş yap</button>{/if}
       </p>
       {#if !setup.has_api_key || changingKey || keyRefused}

@@ -110,12 +110,19 @@ pub fn delete_api_key() -> Result<(), String> {
     secrets::delete(Secret::ApiKey).map_err(|e| e.to_string())
 }
 
-/// Opens the cache. A damaged file is moved aside and a fresh cache started: everything in it
-/// can be fetched again. A cache from a newer SteamSift is left alone.
+/// Opens the cache. Only a file SQLite calls corrupt or not a database is moved aside and a
+/// fresh cache started; any other error (locked, no permission, newer schema) is returned, since
+/// the cache also keeps state that can't be fetched again (when each game was first seen).
 fn open_cache(data_dir: &Path) -> Result<Cache, CacheError> {
+    use rusqlite::ErrorCode;
     let path = data_dir.join("cache.db");
     match Cache::open(&path) {
-        Err(CacheError::Sqlite(_)) => {
+        Err(CacheError::Sqlite(e))
+            if matches!(
+                e.sqlite_error_code(),
+                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+            ) =>
+        {
             let aside = data_dir.join(format!("cache.db.damaged-{}", now()));
             std::fs::rename(&path, &aside).map_err(CacheError::Io)?;
             for suffix in ["-wal", "-shm"] {
