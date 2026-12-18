@@ -1,7 +1,7 @@
 //! What the desktop shell calls: setup state, saving credentials, and starting a load.
 //! The Tauri layer only forwards these (spec 001: no logic in commands).
 
-use crate::cache::Cache;
+use crate::cache::{Cache, CacheError};
 use crate::loader::{self, LoadConfig, LoadEvent};
 use crate::secrets::{self, Secret};
 use crate::sources::family::FamilyToken;
@@ -105,6 +105,35 @@ pub async fn save_api_key(key: &str) -> Result<(), String> {
     secrets::save(Secret::ApiKey, key).map_err(|e| e.to_string())
 }
 
+/// Forgets the saved Web API key, so the user can enter a new one.
+pub fn delete_api_key() -> Result<(), String> {
+    secrets::delete(Secret::ApiKey).map_err(|e| e.to_string())
+}
+
+/// Opens the cache. Only a file SQLite calls corrupt or not a database is moved aside and a
+/// fresh cache started; any other error (locked, no permission, newer schema) is returned, since
+/// the cache also keeps state that can't be fetched again (when each game was first seen).
+fn open_cache(data_dir: &Path) -> Result<Cache, CacheError> {
+    use rusqlite::ErrorCode;
+    let path = data_dir.join("cache.db");
+    match Cache::open(&path) {
+        Err(CacheError::Sqlite(e))
+            if matches!(
+                e.sqlite_error_code(),
+                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+            ) =>
+        {
+            let aside = data_dir.join(format!("cache.db.damaged-{}", now()));
+            std::fs::rename(&path, &aside).map_err(CacheError::Io)?;
+            for suffix in ["-wal", "-shm"] {
+                let _ = std::fs::remove_file(data_dir.join(format!("cache.db{suffix}")));
+            }
+            Cache::open(&path)
+        }
+        other => other,
+    }
+}
+
 /// Whether a token is still good for a few minutes; if not, the caller renews the session.
 pub fn token_is_fresh(token: &FamilyToken) -> bool {
     !token.is_expired(now() + 5 * 60)
@@ -113,24 +142,56 @@ pub fn token_is_fresh(token: &FamilyToken) -> bool {
 /// Runs one load, sending events until `Finished`. `data_dir` holds the cache.
 pub async fn load(
     data_dir: PathBuf,
-    family_token: Option<FamilyToken>,
+    family_token: impl Future<Output = Option<FamilyToken>> + Send,
     events: mpsc::UnboundedSender<LoadEvent>,
 ) -> Result<(), String> {
     let steam_dir = find_steam_dir().ok_or("Steam was not found on this computer.")?;
     let account =
         current_account(&steam_dir)?.ok_or("No Steam account has logged in on this computer.")?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let cache = Cache::open(&data_dir.join("cache.db")).map_err(|e| e.to_string())?;
+    let cache = open_cache(&data_dir).map_err(|e| e.to_string())?;
     let http = ReqwestHttp::new().map_err(|e| e.to_string())?;
     let config = LoadConfig {
         steam_dir,
         account,
         api_key: secrets::load(Secret::ApiKey).ok().flatten(),
-        family_token,
         country: COUNTRY.to_owned(),
         now: now(),
     };
-    loader::run(Arc::new(Mutex::new(cache)), Arc::new(http), config, events)
-        .await
-        .map_err(|e| e.to_string())
+    loader::run(
+        Arc::new(Mutex::new(cache)),
+        Arc::new(http),
+        config,
+        family_token,
+        events,
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_cache_file_is_moved_aside() {
+        let dir = std::env::temp_dir().join(format!("steamsift-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("cache.db"),
+            b"this is not a database, just junk bytes",
+        )
+        .unwrap();
+        let cache = open_cache(&dir).unwrap();
+        assert!(cache.known_games().unwrap().is_empty());
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.iter().any(|n| n.starts_with("cache.db.damaged-")));
+        drop(cache);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

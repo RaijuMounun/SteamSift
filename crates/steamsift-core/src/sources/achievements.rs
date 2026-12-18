@@ -37,6 +37,7 @@ pub async fn fetch_owned_appids(
     }
     #[derive(Deserialize)]
     struct Response {
+        game_count: Option<u32>,
         games: Option<Vec<Game>>,
     }
     #[derive(Deserialize)]
@@ -53,10 +54,17 @@ pub async fn fetch_owned_appids(
         ],
     );
     let root: Root = serde_json::from_str(&check_status(http.get(&url).await?)?)?;
-    root.response
-        .games
-        .map(|games| games.into_iter().map(|g| g.appid).collect())
-        .ok_or(SourceError::PrivateProfile)
+    match root.response {
+        Response {
+            games: Some(games), ..
+        } => Ok(games.into_iter().map(|g| g.appid).collect()),
+        // An account that owns nothing has a count but no list.
+        Response {
+            game_count: Some(_),
+            ..
+        } => Ok(Vec::new()),
+        _ => Err(SourceError::PrivateProfile),
+    }
 }
 
 /// Progress for one app. `Ok(None)`: the app has no achievements.
@@ -190,6 +198,9 @@ mod tests {
             fetch_owned_appids(&http, "KEY", 1).await,
             Ok(vec![620, 440])
         );
+        let http =
+            FakeHttp::default().route("GetOwnedGames", 200, r#"{"response":{"game_count":0}}"#);
+        assert_eq!(fetch_owned_appids(&http, "KEY", 1).await, Ok(vec![]));
         let http = FakeHttp::default().route("GetOwnedGames", 200, r#"{"response":{}}"#);
         assert_eq!(
             fetch_owned_appids(&http, "KEY", 1).await,

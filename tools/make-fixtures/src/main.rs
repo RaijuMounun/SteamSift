@@ -60,7 +60,7 @@ fn run() -> Result<(), String> {
         }
         let mut output = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
         output = replace_ids(&output, account_id);
-        if output.contains(&account_id.to_string()) {
+        if contains_number(&output, &account_id.to_string()) {
             return Err(format!("{name}: the account ID is still in the output"));
         }
         fs::write(out.join(name), output + "\n").map_err(|e| format!("write {name}: {e}"))?;
@@ -84,11 +84,35 @@ fn account_id_from_path(path: &Path) -> Result<u64, String> {
 }
 
 fn replace_ids(text: &str, account_id: u64) -> String {
-    text.replace(
+    let text = replace_number(
+        text,
         &(STEAMID64_BASE + account_id).to_string(),
         &(STEAMID64_BASE + FAKE_ACCOUNT_ID).to_string(),
-    )
-    .replace(&account_id.to_string(), &FAKE_ACCOUNT_ID.to_string())
+    );
+    replace_number(&text, &account_id.to_string(), &FAKE_ACCOUNT_ID.to_string())
+}
+
+/// Replaces `from` only where it is a whole number, not part of a longer one (an appid or a
+/// timestamp that happens to contain the same digits).
+fn replace_number(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(from) {
+        let before = rest[..i].chars().next_back();
+        let after = rest[i + from.len()..].chars().next();
+        let whole = !before.is_some_and(|c| c.is_ascii_digit())
+            && !after.is_some_and(|c| c.is_ascii_digit());
+        out.push_str(&rest[..i]);
+        out.push_str(if whole { to } else { from });
+        rest = &rest[i + from.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `id` appears as a whole number in `text`.
+fn contains_number(text: &str, id: &str) -> bool {
+    replace_number(text, id, "") != text
 }
 
 /// Trims collection lists and keeps one example of repetitive keys.
@@ -170,7 +194,10 @@ fn appinfo_fixture(source: &Path) -> Result<(), String> {
             break;
         }
         let size = u32_at(pos + 4)? as usize;
-        let end = pos + 8 + size;
+        let end = pos
+            .checked_add(8)
+            .and_then(|p| p.checked_add(size))
+            .ok_or("bad record size")?;
         if PUBLIC_APPIDS.contains(&appid) {
             kept.extend_from_slice(bytes.get(pos..end).ok_or("truncated record")?);
             println!("kept app {appid}");
@@ -197,4 +224,20 @@ fn appinfo_fixture(source: &Path) -> Result<(), String> {
     fs::write(dir.join("appinfo.vdf"), out).map_err(|e| e.to_string())?;
     println!("wrote appinfo.vdf");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_only_whole_numbers() {
+        let text = r#"{"owner": 123, "appid": 41230, "time": 1234}"#;
+        assert_eq!(
+            replace_number(text, "123", "9"),
+            r#"{"owner": 9, "appid": 41230, "time": 1234}"#
+        );
+        assert!(contains_number(text, "123"));
+        assert!(!contains_number(r#"{"appid": 41230}"#, "123"));
+    }
 }

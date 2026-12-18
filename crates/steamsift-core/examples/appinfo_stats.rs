@@ -10,8 +10,9 @@ fn main() {
     };
     let started = std::time::Instant::now();
     match read_appinfo(path.as_ref()) {
-        Ok(records) => {
-            let metas: Vec<_> = records.iter().map(app_meta).collect();
+        Ok(info) => {
+            println!("damaged records skipped: {}", info.skipped);
+            let metas: Vec<_> = info.records.iter().map(app_meta).collect();
             let games = metas
                 .iter()
                 .filter(|m| m.app_type.as_deref() == Some("game"))

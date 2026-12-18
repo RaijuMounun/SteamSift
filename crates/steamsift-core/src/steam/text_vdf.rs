@@ -33,7 +33,7 @@ pub fn parse_text_vdf(text: &str) -> Result<Kv, TextVdfError> {
         chars: text.chars().peekable(),
         line: 1,
     };
-    let children = parse_object(&mut lexer, true)?;
+    let children = parse_object(&mut lexer, true, 0)?;
     Ok(Kv::Object(children))
 }
 
@@ -141,10 +141,17 @@ impl<I: Iterator<Item = char>> Lexer<I> {
     }
 }
 
+/// Real files nest about 8 levels; the limit stops a damaged file from overflowing the stack.
+const MAX_DEPTH: usize = 64;
+
 fn parse_object<I: Iterator<Item = char>>(
     lexer: &mut Lexer<I>,
     top_level: bool,
+    depth: usize,
 ) -> Result<Vec<(String, Kv)>, TextVdfError> {
+    if depth > MAX_DEPTH {
+        return Err(lexer.error("objects are nested too deep"));
+    }
     let mut children = Vec::new();
     loop {
         let key = match lexer.next_token()? {
@@ -157,7 +164,7 @@ fn parse_object<I: Iterator<Item = char>>(
         };
         let value = match lexer.next_token()? {
             Some(Token::Str(v)) => Kv::Str(v),
-            Some(Token::Open) => Kv::Object(parse_object(lexer, false)?),
+            Some(Token::Open) => Kv::Object(parse_object(lexer, false, depth + 1)?),
             _ => return Err(lexer.error("expected a value")),
         };
         children.push((key, value));
@@ -191,5 +198,11 @@ mod tests {
         assert!(matches!(err, TextVdfError::Syntax { line: 4, .. }), "{err}");
         assert!(parse_text_vdf("\"a\" \"unterminated").is_err());
         assert!(parse_text_vdf("}").is_err());
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_crash() {
+        let text = "\"a\" {".repeat(10_000);
+        assert!(parse_text_vdf(&text).is_err());
     }
 }

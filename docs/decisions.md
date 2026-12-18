@@ -13,7 +13,13 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **M0 done:** CI green on GitHub (2026-12-09).
 - **M1:** spec 002 approved 2026-12-11 and implemented the same day: appinfo/text-VDF/local readers, network sources, per-field SQLite cache, loading pipeline, Credential Manager, debug table. Checks pass locally. Real-data try without credentials: local data for the whole library in about 0.3 s, a second launch shows everything from the cache in about 20 ms.
 - **M1 blocker:** Steam stopped giving the family token to web pages (December 2026). Spec 002 revision 1 (in-app Steam login) approved 2026-12-18.
-- **Next:** spike for the in-app login (WebView2 login, reading the window's `steamLoginSecure` cookie, hidden renewal), then implement it and close M1.
+- **In-app login:** implemented 2026-12-18. A live login test is waiting for the user's phone (Steam Guard needs the mobile app).
+- **M1 review:** one review pass found 17 issues (2 high, 7 medium, 8 low). All are fixed on branch `m1-quality`, in its pull request.
+- **Next:** the user reviews the `m1-quality` pull request. After that, the live login test closes M1.
+
+## 2026-12-18: Branches and pull requests; no more pushes to main (the user)
+- Every change goes on its own branch. Claude opens a pull request, waits for green CI, runs the code review itself, fixes what it finds, and merges once CI is green and the review passes (the user, 2026-12-18, replacing "the user runs the review").
+- The M1 commits up to `b7e1d1b` went to main before this decision. The first pull request (`m1-quality`) reviews all of M1 and fixes what the review finds.
 
 ## 2026-12-18: Family list through an in-app Steam login (spec 002 revision 1, approved by the user)
 - **Why:** the token page (`pointssummary/ajaxgetasyncconfig`) no longer returns the token, and no store page source holds it. The two options were an in-app login window and asking the user to copy the `steamLoginSecure` cookie by hand. The user chose the login window: Steam's own page takes the password, the session renews itself, and the user never handles a session secret. The cookie paste would mean copying a full store session by hand, about once a day.

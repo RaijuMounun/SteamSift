@@ -123,10 +123,25 @@ pub enum AppInfoError {
     UnknownType { kind: u8, at: usize },
     #[error("appinfo.vdf: string index {0} is outside the string table")]
     BadStringIndex(u32),
+    #[error("appinfo.vdf: objects nested deeper than {MAX_DEPTH} levels at byte {0}")]
+    TooDeep(usize),
+}
+
+/// Real records nest about 6 levels; the limit only stops a damaged file from overflowing the
+/// stack.
+pub const MAX_DEPTH: usize = 64;
+
+/// The parsed file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppInfo {
+    pub records: Vec<AppRecord>,
+    /// Records whose data could not be read. They are left out, so one damaged record (or a
+    /// type Steam adds later) does not lose the whole file.
+    pub skipped: usize,
 }
 
 /// Reads and parses an `appinfo.vdf` file.
-pub fn read_appinfo(path: &Path) -> Result<Vec<AppRecord>, AppInfoError> {
+pub fn read_appinfo(path: &Path) -> Result<AppInfo, AppInfoError> {
     let bytes = std::fs::read(path).map_err(|source| AppInfoError::Io {
         path: path.to_owned(),
         source,
@@ -134,8 +149,9 @@ pub fn read_appinfo(path: &Path) -> Result<Vec<AppRecord>, AppInfoError> {
     parse_appinfo(&bytes)
 }
 
-/// Parses the bytes of an `appinfo.vdf` file.
-pub fn parse_appinfo(bytes: &[u8]) -> Result<Vec<AppRecord>, AppInfoError> {
+/// Parses the bytes of an `appinfo.vdf` file. A bad header, string table or record size fails
+/// the whole file; bad data inside one record only skips that record.
+pub fn parse_appinfo(bytes: &[u8]) -> Result<AppInfo, AppInfoError> {
     let mut r = Reader { bytes, pos: 0 };
     let magic = r.u32()?;
     let _universe = r.u32()?;
@@ -153,6 +169,7 @@ pub fn parse_appinfo(bytes: &[u8]) -> Result<Vec<AppRecord>, AppInfoError> {
     };
 
     let mut records = Vec::new();
+    let mut skipped = 0;
     loop {
         let appid = r.u32()?;
         if appid == 0 {
@@ -173,15 +190,17 @@ pub fn parse_appinfo(bytes: &[u8]) -> Result<Vec<AppRecord>, AppInfoError> {
             bytes: &bytes[..end],
             pos: r.pos,
         };
-        let data = Kv::Object(read_object(&mut body, &keys)?);
-        records.push(AppRecord {
-            appid,
-            last_updated,
-            data,
-        });
+        match read_object(&mut body, &keys, 0) {
+            Ok(children) => records.push(AppRecord {
+                appid,
+                last_updated,
+                data: Kv::Object(children),
+            }),
+            Err(_) => skipped += 1,
+        }
         r.pos = end;
     }
-    Ok(records)
+    Ok(AppInfo { records, skipped })
 }
 
 /// Extracts the fields SteamSift uses from a record.
@@ -263,7 +282,14 @@ fn read_string_table(bytes: &[u8], offset: usize) -> Result<Vec<String>, AppInfo
     (0..count).map(|_| r.cstring()).collect()
 }
 
-fn read_object(r: &mut Reader<'_>, keys: &Keys<'_>) -> Result<Vec<(String, Kv)>, AppInfoError> {
+fn read_object(
+    r: &mut Reader<'_>,
+    keys: &Keys<'_>,
+    depth: usize,
+) -> Result<Vec<(String, Kv)>, AppInfoError> {
+    if depth > MAX_DEPTH {
+        return Err(AppInfoError::TooDeep(r.pos));
+    }
     let mut children = Vec::new();
     loop {
         let at = r.pos;
@@ -282,7 +308,7 @@ fn read_object(r: &mut Reader<'_>, keys: &Keys<'_>) -> Result<Vec<(String, Kv)>,
             None => r.cstring()?,
         };
         let value = match kind {
-            0x00 => Kv::Object(read_object(r, keys)?),
+            0x00 => Kv::Object(read_object(r, keys, depth + 1)?),
             0x01 => Kv::Str(r.cstring()?),
             0x02 => Kv::Int(r.i32()?),
             0x03 => Kv::Float(f32::from_bits(r.u32()?)),
@@ -466,7 +492,7 @@ mod tests {
     #[test]
     fn parses_a_v41_record() {
         let bytes = build_v41(&[(620, sample_app())], &STRINGS);
-        let records = parse_appinfo(&bytes).unwrap();
+        let records = parse_appinfo(&bytes).unwrap().records;
         assert_eq!(records.len(), 1);
         let meta = app_meta(&records[0]);
         assert_eq!(meta.appid, 620);
@@ -486,7 +512,7 @@ mod tests {
     fn missing_fields_are_none() {
         let kv = Kvw(Vec::new()).obj(0).str(1, "Bare").end().end().0;
         let bytes = build_v41(&[(1, kv)], &STRINGS);
-        let meta = app_meta(&parse_appinfo(&bytes).unwrap()[0]);
+        let meta = app_meta(&parse_appinfo(&bytes).unwrap().records[0]);
         assert_eq!(meta.review_score, None);
         assert!(meta.publishers.is_empty());
     }
@@ -510,12 +536,52 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_bad_string_index() {
-        let kv = Kvw(Vec::new()).str(999, "x").end().0;
-        let bytes = build_v41(&[(1, kv)], &STRINGS);
-        assert!(matches!(
-            parse_appinfo(&bytes),
-            Err(AppInfoError::BadStringIndex(999))
-        ));
+    fn skips_only_the_damaged_record() {
+        let bad_index = Kvw(Vec::new()).str(999, "x").end().0;
+        let mut unknown_type = Kvw(Vec::new()).0;
+        unknown_type.extend([0x0f, 0, 0, 0, 0]);
+        let bytes = build_v41(
+            &[(1, bad_index), (2, unknown_type), (620, sample_app())],
+            &STRINGS,
+        );
+        let info = parse_appinfo(&bytes).unwrap();
+        assert_eq!(info.skipped, 2);
+        assert_eq!(info.records.len(), 1);
+        assert_eq!(info.records[0].appid, 620);
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_crash() {
+        let mut kv = Kvw(Vec::new());
+        for _ in 0..10_000 {
+            kv = kv.obj(0);
+        }
+        let bytes = build_v41(&[(1, kv.0)], &STRINGS);
+        assert_eq!(parse_appinfo(&bytes).unwrap().skipped, 1);
+    }
+
+    #[test]
+    fn parses_a_v40_record_with_inline_keys() {
+        let mut kv = Vec::new();
+        kv.push(0x00);
+        kv.extend(b"common\0");
+        kv.push(0x01);
+        kv.extend(b"name\0Half-Life\0");
+        kv.push(0x07);
+        kv.extend(b"big\0");
+        kv.extend(7u64.to_le_bytes());
+        kv.extend([0x08, 0x08]);
+        let mut bytes = Vec::new();
+        bytes.extend(MAGIC_V40.to_le_bytes());
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(70u32.to_le_bytes());
+        bytes.extend(((RECORD_PREFIX + kv.len()) as u32).to_le_bytes());
+        bytes.extend([0u8; RECORD_PREFIX]);
+        bytes.extend(kv);
+        bytes.extend(0u32.to_le_bytes());
+        let info = parse_appinfo(&bytes).unwrap();
+        let meta = app_meta(&info.records[0]);
+        assert_eq!(meta.appid, 70);
+        assert_eq!(meta.name.as_deref(), Some("Half-Life"));
     }
 }
