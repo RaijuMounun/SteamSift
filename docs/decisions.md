@@ -18,7 +18,7 @@ Project decisions, newest first. Read this first in every new conversation and a
 - **Next:** the user reviews the `m1-quality` pull request. After that, the live login test closes M1.
 
 ## 2026-12-18: Branches and pull requests; no more pushes to main (the user)
-- Every change goes on its own branch. Claude opens a pull request, and the user runs the code review on it. Claude never merges.
+- Every change goes on its own branch. Claude opens a pull request, waits for green CI, runs the code review itself, fixes what it finds, and merges once CI is green and the review passes (the user, 2026-12-18, replacing "the user runs the review").
 - The M1 commits up to `b7e1d1b` went to main before this decision. The first pull request (`m1-quality`) reviews all of M1 and fixes what the review finds.
 
 ## 2026-12-18: Family list through an in-app Steam login (spec 002 revision 1, approved by the user)
